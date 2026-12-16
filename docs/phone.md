@@ -1,6 +1,6 @@
 # The phone: dialler, calls, history, contacts
 
-Issues [#26](https://github.com/M0LTE/yealink-t48s/issues/26), [#27](https://github.com/M0LTE/yealink-t48s/issues/27) (contacts, do not disturb, a second call, the message lamp) [#36](https://github.com/M0LTE/yealink-t48s/issues/36) (several accounts) and [#77](https://github.com/M0LTE/yealink-t48s/issues/77) (the dial plan). Design: [architecture.md](architecture.md#the-shell). Source: [`shell/phone.c`](../shell/phone.c), [`contacts.c`](../shell/contacts.c), [`dialplan.c`](../shell/dialplan.c), with [`sipc.c`](../shell/sipc.c) (baresip), [`audioc.c`](../shell/audioc.c) (the audio service) and [`leds.c`](../shell/leds.c) (lamps).
+Issues [#26](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/26), [#27](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/27) (contacts, do not disturb, a second call, the message lamp) [#36](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/36) (several accounts) and [#77](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/77) (the dial plan). Design: [architecture.md](architecture.md#the-shell). Source: [`shell/phone.c`](../shell/phone.c), [`contacts.c`](../shell/contacts.c), [`dialplan.c`](../shell/dialplan.c), with [`sipc.c`](../shell/sipc.c) (baresip), [`audioc.c`](../shell/audioc.c) (the audio service) and [`leds.c`](../shell/leds.c) (lamps).
 
 ## Summary
 
@@ -140,7 +140,7 @@ Right on the idle screen, Settings, Do not disturb, or the Accounts page of the 
 
 ## Call forwarding
 
-Issue [#77](https://github.com/M0LTE/yealink-t48s/issues/77). Per account, in Settings, Accounts, the account, Call forwarding, or on the web setup page. Three kinds, each on or off with its own number, all off at first:
+Issue [#77](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/77). Per account, in Settings, Accounts, the account, Call forwarding, or on the web setup page. Three kinds, each on or off with its own number, all off at first:
 
 | Kind | When |
 |---|---|
@@ -192,7 +192,7 @@ The T48S has no line keys beside the screen and no lamps for them (the screen it
 
 ## Lamps
 
-The phone decides what each lamp should do, and [`shell/leds.c`](../shell/leds.c) passes that to the kernel's LED driver ([#3](https://github.com/M0LTE/yealink-t48s/issues/3), [kernel/README.md](../kernel/README.md)) through `/sys/class/leds`:
+The phone decides what each lamp should do, and [`shell/leds.c`](../shell/leds.c) passes that to the kernel's LED driver ([#3](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/3), [kernel/README.md](../kernel/README.md)) through `/sys/class/leds`:
 
 | Lamp | When |
 |---|---|

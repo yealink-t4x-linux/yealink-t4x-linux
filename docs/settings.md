@@ -1,6 +1,6 @@
 # Settings
 
-Issue [#23](https://github.com/M0LTE/yealink-t48s/issues/23). Design: [architecture.md](architecture.md#the-shell). Source: [`shell/config.c`](../shell/config.c) (the store and `t48-config`), [`shell/settings.c`](../shell/settings.c) (the screens), [`libt48/src/kbd.c`](../libt48/src/kbd.c) (the keyboard).
+Issue [#23](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/23). Design: [architecture.md](architecture.md#the-shell). Source: [`shell/config.c`](../shell/config.c) (the store and `t48-config`), [`shell/settings.c`](../shell/settings.c) (the screens), [`libt48/src/kbd.c`](../libt48/src/kbd.c) (the keyboard).
 
 Press **Down** on the idle screen, or touch **Settings**. Everything here can also be set from a browser, which is easier for anything long: the web setup page, [web.md](web.md). Arrows and OK, or touch, move around; X or the arrow in the header goes back. The words and the look follow [style.md](style.md) and [design/](design/README.md).
 
@@ -98,7 +98,7 @@ The app gets each value in a SETTING message when it starts. "Reset to defaults"
 
 ## Update
 
-Issue [#31](https://github.com/M0LTE/yealink-t48s/issues/31). The page is a front end for `t48-update` ([install.md](install.md), [the script](../buildroot/board/t48s/rootfs-overlay/usr/bin/t48-update)): it shows what `t48-update info` says and runs `check`, `install`, `kernel` and `channel`. Opening the page asks the channel nothing.
+Issue [#31](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/31). The page is a front end for `t48-update` ([install.md](install.md), [the script](../buildroot/board/t48s/rootfs-overlay/usr/bin/t48-update)): it shows what `t48-update info` says and runs `check`, `install`, `kernel` and `channel`. Opening the page asks the channel nothing.
 
 | Row | Shows |
 |---|---|

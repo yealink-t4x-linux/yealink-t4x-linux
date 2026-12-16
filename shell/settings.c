@@ -1484,7 +1484,7 @@ static void build_about(void)
         add_info("App storage", "RAM, lost at power off");
     }
     add_info("Licence", "AGPL-3.0-or-later");
-    add_info("Source", "github.com/M0LTE/yealink-t48s");
+    add_info("Source", "github.com/yealink-t4x-linux/yealink-t4x-linux");
 }
 
 /* "23 Nov 16:25", as the call list has it */

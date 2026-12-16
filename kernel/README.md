@@ -1,6 +1,6 @@
 # Linux 3.6.11 for the T48S: the fallback kernel
 
-**Since 2026-11-24 this is not the phone's kernel.** Linux 6.18 in [`kernel6/`](../kernel6/README.md) is (issue [#55](https://github.com/M0LTE/yealink-t48s/issues/55)). This one is still built by CI from the same root filesystem, as `Image-kexec-linux3.6`, for one release, in case 6.18 shows a fault the old kernel does not have. After that it goes. `kernel/build.sh` is also still where our development keys get into a 3.6 test build, and `drivers/t48s_bootmode.c` is shared with `kernel6/`.
+**Since 2026-11-24 this is not the phone's kernel.** Linux 6.18 in [`kernel6/`](../kernel6/README.md) is (issue [#55](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/55)). This one is still built by CI from the same root filesystem, as `Image-kexec-linux3.6`, for one release, in case 6.18 shows a fault the old kernel does not have. After that it goes. `kernel/build.sh` is also still where our development keys get into a 3.6 test build, and `drivers/t48s_bootmode.c` is shared with `kernel6/`.
 
 The rest of this page is as it was written while this was the only kernel.
 

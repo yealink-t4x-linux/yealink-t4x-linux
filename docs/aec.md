@@ -1,6 +1,6 @@
 # A real echo canceller for the speakerphone
 
-Issue [#35](https://github.com/M0LTE/yealink-t48s/issues/35). The audio service: [audiod.md](audiod.md). Files: [`audiod/aec.c`](../audiod/aec.c), [`audiod/echo.c`](../audiod/echo.c), [`audiod/third_party/speexdsp/`](../audiod/third_party/speexdsp), the comparison in [`audiod/aecbench/`](../audiod/aecbench).
+Issue [#35](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/35). The audio service: [audiod.md](audiod.md). Files: [`audiod/aec.c`](../audiod/aec.c), [`audiod/echo.c`](../audiod/echo.c), [`audiod/third_party/speexdsp/`](../audiod/third_party/speexdsp), the comparison in [`audiod/aecbench/`](../audiod/aecbench).
 
 ## Summary
 

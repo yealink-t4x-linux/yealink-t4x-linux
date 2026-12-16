@@ -1,6 +1,6 @@
 # The app manager
 
-Issue [#22](https://github.com/M0LTE/yealink-t48s/issues/22). Design: [architecture.md](architecture.md#the-apps-repository). Source: [`shell/pkg.c`](../shell/pkg.c) (`t48-app`), [`shell/settings.c`](../shell/settings.c) (the screens).
+Issue [#22](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/22). Design: [architecture.md](architecture.md#the-apps-repository). Source: [`shell/pkg.c`](../shell/pkg.c) (`t48-app`), [`shell/settings.c`](../shell/settings.c) (the screens).
 
 Open **Apps**, then the last tile, **Get apps** (also Settings, Apps; and the Apps page of the web setup page, [web.md](web.md)). It lists what is installed and what the feeds offer; pick one to install, update, open, change its settings or remove it.
 
@@ -24,7 +24,7 @@ Open **Apps**, then the last tile, **Get apps** (also Settings, Apps; and the Ap
 
 ## Feeds
 
-Issue [#81](https://github.com/M0LTE/yealink-t48s/issues/81). The official feed, `https://m0lte.github.io/yealink-t48s-apps/main/index.json` from [M0LTE/yealink-t48s-apps](https://github.com/M0LTE/yealink-t48s-apps), is built in, always first, and cannot be removed. Firmware before 2026-11-30 has `https://m0lte.github.io/yealink-t48s-apps/index.json` built in instead; the apps repository publishes the same feed at both, so those phones carry on. Apps installed from the official feed are recorded as `official`, not by address, so they keep their updates after the move. Up to seven more are added by URL under Settings, Apps, Feeds, or on the web setup page's Apps page, and removed there; eight in all. The apps repository also publishes a Testing feed, `https://m0lte.github.io/yealink-t48s-apps/testing/index.json`, with new versions of apps; it is an added feed like any other, so an app takes testing versions only if it was installed from it.
+Issue [#81](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/81). The official feed, `https://yealink-t4x-linux.github.io/yealink-t4x-apps/main/index.json` from [yealink-t4x-linux/yealink-t4x-apps](https://github.com/yealink-t4x-linux/yealink-t4x-apps), is built in, always first, and cannot be removed. Firmware before 2026-11-30 has `https://yealink-t4x-linux.github.io/yealink-t4x-apps/index.json` built in instead; the apps repository publishes the same feed at both, so those phones carry on. Apps installed from the official feed are recorded as `official`, not by address, so they keep their updates after the move. Up to seven more are added by URL under Settings, Apps, Feeds, or on the web setup page's Apps page, and removed there; eight in all. The apps repository also publishes a Testing feed, `https://yealink-t4x-linux.github.io/yealink-t4x-apps/testing/index.json`, with new versions of apps; it is an added feed like any other, so an app takes testing versions only if it was installed from it.
 
 | | | |
 |---|---|---|
@@ -34,7 +34,7 @@ Issue [#81](https://github.com/M0LTE/yealink-t48s/issues/81). The official feed,
 
 - **Where an app comes from.** Each app shows its feed: `Official`, the name its owner gave it, or the feed's host (two feeds on one host also get the first part of the path). The name is never taken from the feed itself, and names are kept different, so a feed whose host is `official` shows as `official-2`. In the list it is quiet type after the app's name, left out for the official feed; on the app's page it is `Source`.
 - **An app in two feeds** is listed once, from the first feed that has it, with `Also in` and the others. Install takes it from the first; `Install from` and a feed's name, one for each of the others, on the app's page and the web setup page's Apps page, takes it from that one, which it then updates from. This is how a testing version is tried, from the apps repository's Testing feed, while the official feed has the app too. For an app already installed, remove it first.
-- **A feed's name.** The Testing feed is on the official feed's host, so by its host it would be `m0lte.github.io`, which says nothing. Each added feed can be given a name: `Name` on the feed's page under Settings, Apps, Feeds, or beside the feed on the web setup page's Apps page, which also takes one when the feed is added. One word, so that lists and `t48-app --from` still work: letters, digits, `.`, `-` and `_`, up to 24. Not `Official`, in any case, nor anything starting with it, and not a name another feed has. Emptied, the feed is called by its host again. Apps keep their feed by its address, so a new name changes nothing about their updates.
+- **A feed's name.** The Testing feed is on the official feed's host, so by its host it would be `yealink-t4x-linux.github.io`, which says nothing. Each added feed can be given a name: `Name` on the feed's page under Settings, Apps, Feeds, or beside the feed on the web setup page's Apps page, which also takes one when the feed is added. One word, so that lists and `t48-app --from` still work: letters, digits, `.`, `-` and `_`, up to 24. Not `Official`, in any case, nor anything starting with it, and not a name another feed has. Emptied, the feed is called by its host again. Apps keep their feed by its address, so a new name changes nothing about their updates.
 - **Updates follow the feed an app was installed from**, kept in `/data/phone/app-sources` (`official` for the official feed, so a move of its address changes nothing; `file` for a package copied to the phone). Update, Update all and the daily check's count ask that feed only. Remove a feed and its apps stay, without updates.
 - **No added feed can update an app it did not install.** The built-in apps follow the official feed only. So does an app installed from a file, and one installed before this firmware with no record, except that the latter also follows the old single feed setting (below), which it came from if it was set. An added feed offering such an app's id, newer, is ignored, with the official feed up or down. "The first feed that has it" applies only to an app that is not installed.
 - **Other feeds are untrusted.** Their apps get every check below and nothing more; the Feeds page says so. Each index may be 512 KB and 128 apps, and a package from an https feed must come over https.
@@ -81,7 +81,7 @@ Only then is the app moved into `/data/apps` with a rename, so a half-installed 
 | `apps[].size`, `sha256` | needed to install: an entry without them is listed but refused |
 | `apps[].api` | refused if higher than the shell's |
 | `apps[].name`, `version`, `description`, `permissions` | shown to the owner |
-| `apps[].category` | the group it is listed under; General when absent (issue [#30](https://github.com/M0LTE/yealink-t48s-apps/issues/30)). Firmware before it ignores the field |
+| `apps[].category` | the group it is listed under; General when absent (issue [#30](https://github.com/yealink-t4x-linux/yealink-t4x-apps/issues/30)). Firmware before it ignores the field |
 | `apps[].module_of` | the app a module belongs to ([Modules](#modules)); absent for an app |
 
 ## On the command line
@@ -89,7 +89,7 @@ Only then is the app moved into `/data/apps` with a rename, so a half-installed 
 ```
 t48-app list                  # installed, and what the feeds have, with each app's feed and category; a module says whose it is
 t48-app install hello         # from the first feed that has it
-t48-app --from m0lte.github.io install hello   # from that feed, by its name in list: for an app not installed
+t48-app --from yealink-t4x-linux.github.io install hello   # from that feed, by its name in list: for an app not installed
 t48-app install /tmp/my-0.1.0.t48app    # a file copied to the phone: no checksum to check it against
 t48-app update                # everything its feed has a newer version of
 t48-app update hello

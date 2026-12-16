@@ -1,6 +1,6 @@
 # Live image: try our firmware without installing it
 
-Issue [#7](https://github.com/M0LTE/yealink-t48s/issues/7). This is the "try it" path from [architecture.md](architecture.md): an owner copies four files to a USB stick, holds Speakerphone while powering the phone up, presses 2, and our firmware runs from RAM. Nothing of ours is written to the phone, and a normal power-up brings Yealink back. The same files also work from a TFTP server (menu option 1), which is how we tested first.
+Issue [#7](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/7). This is the "try it" path from [architecture.md](architecture.md): an owner copies four files to a USB stick, holds Speakerphone while powering the phone up, presses 2, and our firmware runs from RAM. Nothing of ours is written to the phone, and a normal power-up brings Yealink back. The same files also work from a TFTP server (menu option 1), which is how we tested first.
 
 **Where this stands (2026-11-24).** Works on the phone both ways: from a USB stick (menu option 2) and over TFTP (option 1), with Linux 6.18 and with Yealink's firmware never having run. The stick is the owner's route and the release's `t48s-stick.zip` is that stick ([guide.md](guide.md)). The USB freezes of 2026-11-22 and 23 were the power supply: on a supply that can give 1.5 A, U-Boot reads a stick ([Why the sticks froze](#why-the-sticks-froze)). The sections below are in the order the work was done, and the test plans in them are kept as the record.
 
@@ -76,7 +76,7 @@ Limits: the kernel file under 4 MB (or the ramdisk lands on its end; `kernel/bui
 
 ## The same with Linux 6.18
 
-Issue [#55](https://github.com/M0LTE/yealink-t48s/issues/55). The stick or TFTP folder is the same three files; only `T48S.bin` differs. **Linux 6.18 is the default since 2026-11-24**: CI builds this set and the release carries it as `t48s-live.tar.gz`. The 3.6 set described above is the fallback and is built by hand. **Started on the phone through U-Boot on 2026-11-24.** At the first try the kernel and the screen came up, then two drivers met hardware U-Boot leaves switched off. With that fixed the second try passed: screen, touch, keys, network and sound, over TFTP and then from a stick. Both are in [Cold-boot test 2](#cold-boot-test-2-the-b6-cold-set).
+Issue [#55](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/55). The stick or TFTP folder is the same three files; only `T48S.bin` differs. **Linux 6.18 is the default since 2026-11-24**: CI builds this set and the release carries it as `t48s-live.tar.gz`. The 3.6 set described above is the fallback and is built by hand. **Started on the phone through U-Boot on 2026-11-24.** At the first try the kernel and the screen came up, then two drivers met hardware U-Boot leaves switched off. With that fixed the second try passed: screen, touch, keys, network and sound, over TFTP and then from a stick. Both are in [Cold-boot test 2](#cold-boot-test-2-the-b6-cold-set).
 
 ```
 ROOTFS=firststage.cpio LIVE=1 sh kernel6/build.sh WORKDIR     # in the kernel6 container: WORKDIR/T48S.bin
@@ -121,7 +121,7 @@ So a stick that fails at steps 3 to 5 has changed nothing in the phone: power-cy
 
 ## Why the sticks froze
 
-**The cause, found 2026-11-24: the power supply.** Yealink's adapter is rated 5 V 0.6 A. The phone alone draws 0.65 A idle and 0.8 A while Yealink starts, measured on a bench supply (issue [#58](https://github.com/M0LTE/yealink-t48s/issues/58)), and a stick adds its own. On the bench supply U-Boot found the same SanDisk stick that had frozen it (`1 Storage Device(s) found`), read our files and started the live set. The rule for owners is a 5 V supply of 1.5 A or more. What follows is the investigation as it was written the day before, when the cause was not known; its second check, power, was the right one.
+**The cause, found 2026-11-24: the power supply.** Yealink's adapter is rated 5 V 0.6 A. The phone alone draws 0.65 A idle and 0.8 A while Yealink starts, measured on a bench supply (issue [#58](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/58)), and a stick adds its own. On the bench supply U-Boot found the same SanDisk stick that had frozen it (`1 Storage Device(s) found`), read our files and started the live set. The rule for owners is a 5 V supply of 1.5 A or more. What follows is the investigation as it was written the day before, when the cause was not known; its second check, power, was the right one.
 
 **In short.** Two different sticks stop U-Boot dead at the same line. We have ruled out, with high confidence, everything a stick owner can change: the files, the partition table, the filesystem, and every answer the stick gives. U-Boot's own code, run on a PC with the second stick's real answers, finishes the scan and reports the stick. So the processor is being stopped by something below what software on a PC can see: how this U-Boot drives the phone's real USB controller once it starts talking to a stick's storage side. **Exactly what, we do not know**, and it cannot be found without the phone on the bench. No stick layout avoids it, and no U-Boot setting touches it.
 
@@ -369,7 +369,7 @@ tools/mkliveimage.py build B6i bin=W/T48S-inplace.bin system=system.img kernel=6
 
 **What to bring back:** the serial log from `Rom check ok` to the prompt, whether there was a click, and what worked of touch, keys, lamps, network and sound.
 
-**The result (2026-11-24).** Passed. U-Boot accepted the label; the kernel started the audio block, the touch SPI clock and the switch itself; the idle screen came up with the live note; touch, keys and handset worked, with dial tone on the handset and the loudspeaker, and the phone answered ping. The serial console stopped 7 seconds in, which was issue [#59](https://github.com/M0LTE/yealink-t48s/issues/59), since fixed.
+**The result (2026-11-24).** Passed. U-Boot accepted the label; the kernel started the audio block, the touch SPI clock and the switch itself; the idle screen came up with the live note; touch, keys and handset worked, with dial tone on the handset and the loudspeaker, and the phone answered ping. The serial console stopped 7 seconds in, which was issue [#59](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/59), since fixed.
 
 ## Decisions (Tom, 2026-11-23)
 

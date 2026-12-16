@@ -1,6 +1,6 @@
 # Buildroot: the phone's root filesystem
 
-Issue [#16](https://github.com/M0LTE/yealink-t48s/issues/16). A Buildroot external tree that builds the two files a boot is made of, the first stage and the system image ([docs/boot.md](../docs/boot.md)), and the SDK. It is the only root filesystem: the hand-made one it replaced is gone.
+Issue [#16](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/16). A Buildroot external tree that builds the two files a boot is made of, the first stage and the system image ([docs/boot.md](../docs/boot.md)), and the SDK. It is the only root filesystem: the hand-made one it replaced is gone.
 
 ```
 buildroot/build.sh WORKDIR          # WORKDIR/output/images: system.img, firststage.cpio (and rootfs.cpio)
@@ -20,7 +20,7 @@ musl, ARM1176 soft-float, Linux 3.6 headers, everything static. The phone's kern
 - busybox (init, DHCP, NTP from the DHCP servers), dropbear (off until the owner turns it on at the screen, key login only: [docs/access.md](../docs/access.md)), curl with mbedTLS and a CA bundle. runit from busybox supervises the services. busybox's UBI tools for `/data` in flash ([docs/flash.md](../docs/flash.md)); no mtd-utils and no raw flash applets, and the kernel driver writes only our own range.
 - `t48-shell` on the screen at boot, with the clock app in `/usr/share/t48/apps` (packages `t48-shell`, `libt48`). The same program is `t48-app` ([docs/apps.md](../docs/apps.md)) and `t48-config` ([docs/settings.md](../docs/settings.md)); `t48-apply` makes the running phone follow a changed settings file. libt48's static library and headers are in staging, so the SDK has them.
 - `t48-web`, the web setup page (package `t48-web`, from `webconfig/`; [docs/web.md](../docs/web.md)): a runit service that stays down until the owner turns it on at the screen.
-- Our tools from `native/` (package `t48s-tools`): keytest, touchtest, membanner, cpubench, t48rec, t48play, t48mix, nandread (read-only flash dumps, `docs/nand.md`). The waterfall is an app now ([M0LTE/yealink-t48s-apps](https://github.com/M0LTE/yealink-t48s-apps)).
+- Our tools from `native/` (package `t48s-tools`): keytest, touchtest, membanner, cpubench, t48rec, t48play, t48mix, nandread (read-only flash dumps, `docs/nand.md`). The waterfall is an app now ([yealink-t4x-linux/yealink-t4x-apps](https://github.com/yealink-t4x-linux/yealink-t4x-apps)).
 - `t48-audiod` and `t48-audioctl` (package `t48-audiod`), started at boot under runit.
 - baresip with `t48-sip`, the config and the `sip.example` settings template in `/usr/share/t48/sip` (packages `libre`, `libg722`, `opus`, `baresip`, built as `sip/build.sh` builds them). Started at boot under runit once there is an account.
 

@@ -435,7 +435,7 @@ This stick starts the open firmware on your phone WITHOUT installing it.
 It runs from memory. Your Yealink firmware and its settings stay in the
 phone, and a normal power-up brings them back.
 
-Project and full guide: https://github.com/M0LTE/yealink-t48s
+Project and full guide: https://github.com/yealink-t4x-linux/yealink-t4x-linux
 (docs/guide.md)
 
 To try it

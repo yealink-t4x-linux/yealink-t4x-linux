@@ -1,8 +1,8 @@
 # How the phone starts
 
-Issue [#17](https://github.com/M0LTE/yealink-t48s/issues/17). Design: [architecture.md](architecture.md#1-userspace-base).
+Issue [#17](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/17). Design: [architecture.md](architecture.md#1-userspace-base).
 
-The kernel is Linux 6.18 ([`kernel6/`](../kernel6/README.md)) since 2026-11-24 (issue [#55](https://github.com/M0LTE/yealink-t48s/issues/55)). Linux 3.6 ([`kernel/`](../kernel/README.md)) is still built from the same two files as a fallback, `Image-kexec-linux3.6`, for one release. Everything below is the same on both.
+The kernel is Linux 6.18 ([`kernel6/`](../kernel6/README.md)) since 2026-11-24 (issue [#55](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/55)). Linux 3.6 ([`kernel/`](../kernel/README.md)) is still built from the same two files as a fallback, `Image-kexec-linux3.6`, for one release. Everything below is the same on both.
 
 A boot is made of two files, both from one Buildroot run:
 

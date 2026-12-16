@@ -36,7 +36,7 @@ The layout follows the screen's size and whether it takes touches, not the model
 
 ## The backlight
 
-Issue [#18](https://github.com/M0LTE/yealink-t48s/issues/18). Source: [`shell/backlight.c`](../shell/backlight.c); the driver is [`kernel/drivers/t48s_backlight.c`](../kernel/drivers/t48s_backlight.c) ([kernel/README.md](../kernel/README.md#backlight-2026-11-23)).
+Issue [#18](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/18). Source: [`shell/backlight.c`](../shell/backlight.c); the driver is [`kernel/drivers/t48s_backlight.c`](../kernel/drivers/t48s_backlight.c) ([kernel/README.md](../kernel/README.md#backlight-2026-11-23)).
 
 | State | When | What the screen does |
 |---|---|---|

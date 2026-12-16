@@ -2,7 +2,7 @@
 
 **Overtaken on 2026-11-24:** the phone is installed, and the whole `app` partition is ours ([install.md](install.md)). This page is the step before that, when `/data` lived beside Yealink's firmware, and the driver's first write range. Read it for how the write protection was built; read install.md for the layout of an installed phone.
 
-Issue [#29](https://github.com/M0LTE/yealink-t48s/issues/29). The design is in [architecture.md](architecture.md#flash-layout); how the chip is read and its error correction are in [nand.md](nand.md); the backup and the way back in [backup.md](backup.md).
+Issue [#29](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/29). The design is in [architecture.md](architecture.md#flash-layout); how the chip is read and its error correction are in [nand.md](nand.md); the backup and the way back in [backup.md](backup.md).
 
 ## Today: `/data`, beside Yealink's firmware
 

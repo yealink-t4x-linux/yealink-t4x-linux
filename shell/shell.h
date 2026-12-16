@@ -309,7 +309,11 @@ int config_main(int argc, char **argv);                                    /* th
 
 /* ---------- the app manager (pkg.c): the t48-app command ---------- */
 
-#define T48_DEFAULT_FEED "https://m0lte.github.io/yealink-t48s-apps/main/index.json"
+#define T48_DEFAULT_FEED "https://yealink-t4x-linux.github.io/yealink-t4x-apps/main/index.json"
+/* where the feeds were before the repositories moved to the yealink-t4x-linux
+ * organisation: a stored feed or app source under it is read as under T48_FEED_HOME */
+#define T48_FEED_HOME_OLD "https://m0lte.github.io/yealink-t48s-apps/"
+#define T48_FEED_HOME "https://yealink-t4x-linux.github.io/yealink-t4x-apps/"
 int pkg_main(int argc, char **argv);
 const char *pkg_default_feed(void);
 

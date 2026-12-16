@@ -78,9 +78,9 @@ for i in 1 2 3 4 5 6 7 8 9 10; do curl -fs "http://127.0.0.1:$PORT/" >/dev/null 
 URL=http://127.0.0.1:$PORT/chan
 
 [ "$($UPD channel)" = stable ] && pass "the channel is stable until the owner says otherwise" || fail "default channel"
-[ "$(info url)" = https://github.com/M0LTE/yealink-t48s/releases/latest/download ] && pass "stable is the newest release on GitHub" || fail "stable url"
+[ "$(info url)" = https://github.com/yealink-t4x-linux/yealink-t4x-linux/releases/latest/download ] && pass "stable is the newest release on GitHub" || fail "stable url"
 $UPD channel testing >/dev/null
-[ "$(info url)" = https://github.com/M0LTE/yealink-t48s/releases/download/system-latest ] && pass "testing is the rolling build of main" || fail "testing url"
+[ "$(info url)" = https://github.com/yealink-t4x-linux/yealink-t4x-linux/releases/download/system-latest ] && pass "testing is the rolling build of main" || fail "testing url"
 if $UPD channel "ftp://x" 2>/dev/null || $UPD channel 'http://x/$(reboot)' 2>/dev/null; then fail "a bad channel was accepted"; fi
 pass "a channel that is not stable, testing or a plain URL is refused"
 $UPD channel "$URL/" >/dev/null

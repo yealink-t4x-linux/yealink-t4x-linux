@@ -1,6 +1,6 @@
 # SIP: baresip on the phone
 
-Issue [#25](https://github.com/M0LTE/yealink-t48s/issues/25). Design: [architecture.md](architecture.md#sip-stack). Files in [`sip/`](../sip).
+Issue [#25](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/25). Design: [architecture.md](architecture.md#sip-stack). Files in [`sip/`](../sip).
 
 ## Summary
 
@@ -149,7 +149,7 @@ Tests, none of them timed: `sip/test/regbackoff-test.sh` (about a second, fake c
 
 ### Block direct calls
 
-Issue [#77](https://github.com/M0LTE/yealink-t48s/issues/77). Off by default, for the whole phone: `block_direct=on` in `/data/config/phone` (Settings, Accounts, Advanced; or Advanced on the web setup page's Accounts) turns it on. Then a call, or an OPTIONS or REFER, that does not come from the account's server is refused with **403 Forbidden** and never rings.
+Issue [#77](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/77). Off by default, for the whole phone: `block_direct=on` in `/data/config/phone` (Settings, Accounts, Advanced; or Advanced on the web setup page's Accounts) turns it on. Then a call, or an OPTIONS or REFER, that does not come from the account's server is refused with **403 Forbidden** and never rings.
 
 - **Which addresses.** baresip's own check (`check_origin`, on for every account; the config line `filter_registrar udp,tcp,tls`, which `t48-sip` adds when the setting is on): the request's source address must be the one address that answered the account's last successful registration. That is the server host, or the outbound proxy when one is set, as DNS (SRV, then A or AAAA) gave it for that registration. It is renewed with every registration, so it follows the server when its address changes, and the NAT keepalives register again when the phone's own public address changes. Port is not compared.
 - **Which providers it suits.** Those that send calls from the same server the phone registers with, as most do for a phone behind NAT. Not those that send calls from several addresses (a pool of edge servers, or a media gateway apart from the registrar): their calls would be refused. Leave it off for them.
@@ -189,7 +189,7 @@ Both settings are under Advanced on an account's page, on the phone and on the w
 
 ## SIP over TLS
 
-Issue [#78](https://github.com/M0LTE/yealink-t48s/issues/78). Transport TLS on an account's page (phone and web setup), `transport=tls` in its file.
+Issue [#78](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/78). Transport TLS on an account's page (phone and web setup), `transport=tls` in its file.
 
 - **Finding the server.** With no port in Server host, DNS SRV `_sips._tcp.<host>`, then the host itself on 5061. With a port, that host and port. An outbound proxy is reached over TLS too.
 - **The server's certificate** must chain to a root the phone trusts and name the host typed in Server host (or the outbound proxy's host). That is the name checked even when SRV sends the phone to another host, as RFC 5922 says, so the server's certificate must cover the SIP domain: providers' certificates normally cover the domain and its SRV targets. Wildcards match one label only. An expired certificate, one from an unknown CA or one for another name is refused, and the account does not register; the log says why (`tls_verify_handler: err = 20`, `9`, `10` or `62`: OpenSSL's codes for unknown issuer, not yet valid, expired, wrong name).

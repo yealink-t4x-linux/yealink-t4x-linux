@@ -1,6 +1,6 @@
 # The audio service: t48-audiod
 
-Issue [#24](https://github.com/M0LTE/yealink-t48s/issues/24). Design: [architecture.md](architecture.md#audio-service). Hardware: [audio.md](audio.md). Files in [`audiod/`](../audiod), baresip's side in [`sip/modules/t48audio/`](../sip/modules/t48audio).
+Issue [#24](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/24). Design: [architecture.md](architecture.md#audio-service). Hardware: [audio.md](audio.md). Files in [`audiod/`](../audiod), baresip's side in [`sip/modules/t48audio/`](../sip/modules/t48audio).
 
 ## Summary
 
@@ -8,7 +8,7 @@ Issue [#24](https://github.com/M0LTE/yealink-t48s/issues/24). Design: [architect
 - **Tested off the phone, with nothing played anywhere.** Unit tests, a test of the real daemon over its sockets, and real calls: a sound file as one phone's microphone goes through its audio service, baresip, SIP and RTP to a second baresip and its audio service, and the same back. That passes in Opus, G.722 and G.711, and with one side running the phone's own ARM binaries under qemu.
 - **Runs on the phone (2026-11-23).** With the kernel driver's playback it plays tones and call audio through the loudspeaker and the handset, and a real call to an echo service went round the whole loop. [Results below](#on-the-phone). Which input and output is which is settled by the daytime tests and kept in [one table](#the-route-table) that a text file can override. How it sounds still needs an ear.
 - **Cost, measured on the phone:** about 2.6% of the processor while a speakerphone call's audio runs, kernel side included. The sample work alone is 0.4%; the rest is waking up fifty times a second. All integer.
-- **Apps can play sound** (issue [#63](https://github.com/M0LTE/yealink-t48s/issues/63)): 16 kHz mono from a ring in memory the app shares with the service, mixed in with everything else, under the loudspeaker's limit, and silent whenever the phone rings or is in a call. [Below](#an-apps-sound).
+- **Apps can play sound** (issue [#63](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/63)): 16 kHz mono from a ring in memory the app shares with the service, mixed in with everything else, under the loudspeaker's limit, and silent whenever the phone rings or is in a call. [Below](#an-apps-sound).
 - **Apps can hear the base microphone** on hook, with the `audio-in` permission: 16 kHz mono into a ring the app shares with the service, never sent to a call. [Below](#an-apps-microphone).
 - **Echo:** nothing for handset and headset. The speakerphone uses voice switching (whoever is talking gets the channel), which costs almost nothing. [Reasons below](#echo). A real echo canceller is built in as `echo aec`, off until it has been tried by ear: [aec.md](aec.md).
 
@@ -115,7 +115,7 @@ Tones are the UK plan (dial 350+440 Hz; ringback 400+450 Hz in the double-ring r
 
 ## Ringtones
 
-Issue [#77](https://github.com/M0LTE/yealink-t48s/issues/77). The shell sends the ringtone of the account being called with RING. Built in, in [`tone.c`](../audiod/tone.c), at the ringer's reference level (16000 peak, so the ringer volume steps mean the same for each):
+Issue [#77](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/77). The shell sends the ringtone of the account being called with RING. Built in, in [`tone.c`](../audiod/tone.c), at the ringer's reference level (16000 peak, so the ringer volume steps mean the same for each):
 
 | Ringtone | Made of |
 |---|---|
@@ -130,7 +130,7 @@ Tested in `test_engine` (each ringtone's pitch, level, limit and smoothness; the
 
 ## An app's sound
 
-Issue [#63](https://github.com/M0LTE/yealink-t48s/issues/63). The app's side is in [app-protocol.md](app-protocol.md#sound); `appsnd.c` is the service's.
+Issue [#63](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/63). The app's side is in [app-protocol.md](app-protocol.md#sound); `appsnd.c` is the service's.
 
 **Transport: a ring of samples in shared memory.** The shell makes a memfd (4096 bytes of header, then 4096 samples), gives one descriptor to the app when it starts it and one to the service with APP. The app writes samples and moves `wr`; each tick the service copies one frame out and moves `rd`. That one copy is all there is: no socket, no system call for either side while sound flows. If the app is asleep waiting for room, the service wakes it with a futex after a take (one system call, only then). Format: 16 kHz, mono, 16-bit, the codecs' own, so nothing is resampled here.
 
@@ -216,7 +216,7 @@ A route that switches the amplifier on cannot set the loudspeaker's DAC gain abo
 
 ## The loudspeaker's limit
 
-Issue [#57](https://github.com/M0LTE/yealink-t48s/issues/57): a loud ring froze the phone, and the watchdog reset it 30 seconds later. Nothing is logged.
+Issue [#57](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/57): a loud ring froze the phone, and the watchdog reset it 30 seconds later. Nothing is logged.
 
 **The cause is the phone's power budget, and the ringer is only one part of it.** Screen brightness, the four lamps, a busy processor and the loudspeaker add up, and past a point the phone freezes. Measured on 2026-11-24 with the old ringer (1 kHz and 1.25 kHz at a steady level), raising the level 1 dB at a time, on the OEM power adapter:
 
@@ -247,7 +247,7 @@ The freeze reported by hand was at -21.2 dBFS (the old ringer at volume 10), low
 
 **Lifting it, per phone (issue #58).** The freezes turned out to be Yealink's 0.6 A adapter: on a bench supply the phone ran the worst case (screen full, every lamp, processor fully busy, ringer at 15) for 60 s, drawing 0.89 A at most. So an owner whose phone is on a 5 V supply of 1.5 A or more can lift the limit 3, 6 or 9 dB: Settings, Sound, Loudspeaker limit on the phone, or the Sound card of the web setup page, both with a warning about the supply. The shell keeps it in the audio settings as `speaker_limit` (`standard`, `lift3`, `lift6`, `lift9`) and sends LIFT at start and whenever it changes. The service raises the limiter's ceiling by that much, and the top of the ringer and app volumes with it, so 15 is on the new limit and every step is still 2 dB; speakerphone calls are only held down by the ceiling, so they gain the same at the top. STATE says the lift in a byte at the end. Standard stays the default, and is what any phone on Yealink's adapter must use: there a lifted limit can freeze it again. Lifted 9 dB the ceiling is 5070 (-16.2 dBFS), above the -17.2 dBFS that froze the phone on that adapter with the screen full and every lamp lit.
 
-**Not solved here:** the budget itself. With the screen full, every lamp lit and the processor busy, the phone has nothing left for any sound, in a call as much as when ringing. That needs the supply measured ([#58](https://github.com/M0LTE/yealink-t48s/issues/58)).
+**Not solved here:** the budget itself. With the screen full, every lamp lit and the processor busy, the phone has nothing left for any sound, in a call as much as when ringing. That needs the supply measured ([#58](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/58)).
 
 ## Echo
 

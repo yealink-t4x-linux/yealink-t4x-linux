@@ -1,8 +1,8 @@
 # Other models: the T46S
 
-Issue [#10](https://github.com/M0LTE/yealink-t48s/issues/10). This page is what we know of the SIP-T46S, the T48S's smaller sibling, how the firmware tells the two apart, and what is still to be seen on one.
+Issue [#10](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/10). This page is what we know of the SIP-T46S, the T48S's smaller sibling, how the firmware tells the two apart, and what is still to be seen on one.
 
-**Where this stands (2026-11-26): in the standard build and installer; not yet installed on one.** A tester started the live set on a T46S on 25 November and confirmed the picture, every key, the small-screen layout, DND, the network, and calls both ways. Since 2026-11-26 the T46S has the T48S's path: its own stick, `t46s-stick.zip`, with Back up, Install and Restore on the phone's screen, A/B system slots, updates on the stable and testing channels, and its own kernel updates ([guide.md](guide.md)). What has not been seen is a write: nobody has backed up, installed or restored a T46S. So the installer writes only when the phone's own U-Boot names the flash layout the driver knows ([below](#the-flash)), and the first install is the [test plan](#test-plan-for-a-t46s-owner) at the end. Until a `v*` release carries it, the stick is in the [`t46s-latest`](https://github.com/M0LTE/yealink-t48s/releases/tag/t46s-latest) pre-release, rebuilt from `main`.
+**Where this stands (2026-11-26): in the standard build and installer; not yet installed on one.** A tester started the live set on a T46S on 25 November and confirmed the picture, every key, the small-screen layout, DND, the network, and calls both ways. Since 2026-11-26 the T46S has the T48S's path: its own stick, `t46s-stick.zip`, with Back up, Install and Restore on the phone's screen, A/B system slots, updates on the stable and testing channels, and its own kernel updates ([guide.md](guide.md)). What has not been seen is a write: nobody has backed up, installed or restored a T46S. So the installer writes only when the phone's own U-Boot names the flash layout the driver knows ([below](#the-flash)), and the first install is the [test plan](#test-plan-for-a-t46s-owner) at the end. Until a `v*` release carries it, the stick is in the [`t46s-latest`](https://github.com/yealink-t4x-linux/yealink-t4x-linux/releases/tag/t46s-latest) pre-release, rebuilt from `main`.
 
 ## What the T46S is
 
@@ -124,7 +124,7 @@ tools/mkliveimage.py usb STICK bin=W/T46S.bin system=system.img model=T46S kerne
 mkdir STICK/install; cp W/T46S-kernel.uimg system.img STICK/install/   # and SHA256SUMS over the two
 ```
 
-CI does the same on every build ([build.yml](../.github/workflows/build.yml)): `t46s-stick.zip` (`T46S.rom`, `T46S.bin`, `T46S.rfs`, `README.txt`, `install/`), `t46s-live.tar.gz` for TFTP, and `T46S-kernel.uimg` beside the T48S's in `system-latest` and in every `v*` release. Builds of `main` also put the stick in the rolling [`t46s-latest`](https://github.com/M0LTE/yealink-t48s/releases/tag/t46s-latest) pre-release.
+CI does the same on every build ([build.yml](../.github/workflows/build.yml)): `t46s-stick.zip` (`T46S.rom`, `T46S.bin`, `T46S.rfs`, `README.txt`, `install/`), `t46s-live.tar.gz` for TFTP, and `T46S-kernel.uimg` beside the T48S's in `system-latest` and in every `v*` release. Builds of `main` also put the stick in the rolling [`t46s-latest`](https://github.com/yealink-t4x-linux/yealink-t4x-linux/releases/tag/t46s-latest) pre-release.
 
 **Updates.** One system image serves both phones; each takes the kernel named for its own model from the channel. A T46S takes nothing from a release without `T46S-kernel.uimg` (`No release for this phone`): those predate its support. So until the next `v*` release, a T46S on the stable channel finds nothing; Settings, Update, Channel `testing` follows `main`.
 
@@ -136,7 +136,7 @@ CI does the same on every build ([build.yml](../.github/workflows/build.yml)): `
 
 **A. Start the new stick, nothing written** (Yealink's firmware still installed)
 
-1. Unpack `t46s-stick.zip` from [`t46s-latest`](https://github.com/M0LTE/yealink-t48s/releases/tag/t46s-latest) onto the stick ([guide.md](guide.md#make-the-stick)). Speakerphone at power-on, 2.
+1. Unpack `t46s-stick.zip` from [`t46s-latest`](https://github.com/yealink-t4x-linux/yealink-t4x-linux/releases/tag/t46s-latest) onto the stick ([guide.md](guide.md#make-the-stick)). Speakerphone at power-on, 2.
 2. Settings, Install. Photograph it. Expected: `Back up`, `Step 1 of 2`. `Flash: Not recognised` means the layout check refused: Back up is still offered and only reads; take it if you like, then stop and send step 3.
 3. If you can, Settings, Access, SSH, then send `dmesg | grep -E 't48s_(nand|holtek|usb)'`, `t48-install status` and `t48-live status`. The lines that matter: `layout: U-Boot's environment names this layout` (or `NOT KNOWN` and the three `env` lines after it), `bad blocks`, `self-test: 549 attempts`, `controller as found`, and the hardware id.
 
