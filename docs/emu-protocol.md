@@ -61,7 +61,7 @@ bin/t48-sim --emu SCREEN --model t48s|t46s \
     --audio AUDIOD/ctl.sock --sip SIPRUN/ctrl.sock --apply APPLY --web WEBRUN
 ```
 
-The shell also reads `T48_BACKLIGHT` (a folder standing in for `/sys/class/backlight`).
+The shell also reads `T48_BACKLIGHT` (a folder standing in for `/sys/class/backlight`), and `T48_HOST_BUILD` ([below](#installing-apps)). Both are passed on to the programs it starts.
 
 `t48-sip` gets everything from its environment:
 
@@ -82,6 +82,29 @@ bin/t48-web --config PROFILE/config --state PROFILE/state --apps PROFILE/apps:IM
 ```
 
 `t48-sim --script` and `--shot` work as they always do ([shell.md](shell.md)). With either one, `--emu` is ignored, so the firmware's own simulator tests run on the image as they are.
+
+## Installing apps
+
+A package from a feed holds a program built for the phone. In an image, `t48-app` reads the environment variable `T48_HOST_BUILD`, which names a program that puts one for the PC in its place. `t48-app` checks the package as it does on a phone: the API level, size, SHA-256, unpacking and manifest. Then, before the app goes in, it runs:
+
+```
+$T48_HOST_BUILD DIR ID EXEC FEED_URL PACKAGE_URL
+```
+
+| Argument | |
+|---|---|
+| `DIR` | the unpacked app, not yet installed |
+| `ID` | its id |
+| `EXEC` | its program, from the manifest, relative to `DIR`. The command must replace `DIR/EXEC` |
+| `FEED_URL`, `PACKAGE_URL` | the feed's `index.json` and the package it came from. Both are left out for an install from a file |
+
+- **Output:** what the command prints goes to `t48-app`'s standard error. That ends up in the shell's log, which the emulator shows.
+- **Failure:** if the command fails, nothing is installed, and its last line of output is the error the screen shows.
+- **What it changes:** only the program. Icons and data files come from the package.
+- **No `T48_HOST_BUILD`:** the package goes in unchanged.
+- **Progress:** with `--machine`, `t48-app` reports the step as `progress build`. The Apps screen shows it as Building.
+
+The web setup page gives an install 3 minutes, which a slow build can exceed. The phone's own Apps screen has no time limit.
 
 ## The screen socket
 
