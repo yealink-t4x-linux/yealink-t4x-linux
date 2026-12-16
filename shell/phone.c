@@ -93,6 +93,7 @@ static struct {
     int dnd;                   /* do not disturb */
     int app_held;              /* the call ringing is shown by the app in front (override-phone, CALLS 1), not on our screen */
     int app_lost;              /* the app left with it still ringing: the next tick puts it on our screen */
+    int app_call;              /* the app's own call is up (appsip.c): its sound is on P.route, nothing else of ours */
     int ringtone;              /* T48AC_RINGTONE_* of the call ringing now */
     int drop_next_out;         /* baresip is about to follow a forward we gave up on: hang that call up */
     char ring_file[300];       /* and its custom sound */
@@ -772,6 +773,25 @@ void phone_app_call(int act, int route)
     changed();
 }
 
+/* The app's own call (appsip.c): its sound to route r, T48AC_ROUTE_*; -1 when
+ * it is over. The lamps follow it. Nothing else: no screen, no call list. */
+void phone_app_call_route(int r)
+{
+    if (r < 0) {
+        if (!P.app_call) return;
+        P.app_call = 0;
+        if (P.muted) { P.muted = 0; audioc_mute(0); }
+        if (P.st == PH_IDLE) set_route(T48AC_ROUTE_NONE);
+    } else {
+        P.app_call = 1;
+        if (r != P.route) set_route(r);
+    }
+    update_lamps();
+}
+
+/* The owner is on a call, making one, or being offered one */
+int phone_busy(void) { return P.st == PH_OUTGOING || P.st == PH_INCOMING || P.st == PH_INCALL; }
+
 /* The app left the front while showing a call that still rings: now it is
  * the phone's, on the screen and ringing as any other */
 void phone_app_lost(void)
@@ -1187,6 +1207,14 @@ void phone_sip_event(const char *type, const char *j, const char *e)
             redirect(id, A[acct].fwd_always);
             history_add('i', who, contacts_name(who) ? contacts_name(who) : name, 0, acct);
             changed();
+        } else if (appsip_in_call()) {
+            /* the app's own call is up: the caller hears busy, and we note that they tried */
+            logmsg("phone: call from %s turned away busy: the app in front is on a call", who);
+            snprintf(arg, sizeof arg, "%s scode=486", id);
+            sipc_cmd("hangup", arg);
+            history_add('m', who, contacts_name(who) ? contacts_name(who) : name, 0, acct);
+            update_lamps();
+            changed();
         } else if (P.dnd) {
             /* do not disturb: the caller is told we are not available, and we note that they tried */
             snprintf(arg, sizeof arg, "%s scode=480 reason=Unavailable", id);
@@ -1433,7 +1461,7 @@ static void do_transfer(void)
 static void toggle_mute(void)
 {
     if (P.st == PH_INCOMING || (P.o_st == O_WAITING && P.ring)) { set_ring(0); return; }   /* quiet, but still ringing on the screen */
-    if (P.st != PH_INCALL && P.st != PH_OUTGOING) return;
+    if (P.st != PH_INCALL && P.st != PH_OUTGOING && !P.app_call) return;
     P.muted = !P.muted;
     audioc_mute(P.muted);
     logmsg("phone: microphone %s", P.muted ? "muted" : "live");
@@ -1622,6 +1650,8 @@ void phone_key(int code, int down)
     int digit = (code >= '0' && code <= '9') || code == T48_KEY_STAR || code == T48_KEY_HASH;
     int number_only = 0;       /* the key changed the dialler's number and nothing else on the screen */
     if (!down) { if (code == '0') plus_up(); return; }
+    /* the app's own call: volume and mute only. The rest would start a call of ours, and take the screen from it. */
+    if (P.app_call && P.st == PH_IDLE && code != SK_VOLUP && code != SK_VOLDOWN && code != SK_MUTE) return;
     switch (code) {
     case SK_SPEAKER: route_key(T48AC_ROUTE_SPEAKER); break;
     case SK_HEADSET: route_key(T48AC_ROUTE_HEADSET); break;
@@ -1764,6 +1794,11 @@ void phone_hook(int off_hook)
 {
     P.hook_off = off_hook;
     logmsg("phone: handset %s", off_hook ? "lifted" : "down");
+    if (P.app_call && P.st == PH_IDLE) {
+        /* the app's call: lifted, it moves to the handset; put down, back to the loudspeaker */
+        appsip_route();
+        return;
+    }
     if (off_hook) {
         switch (P.st) {
         case PH_IDLE:

@@ -258,9 +258,18 @@ while True:
                 elif what == "dial" and refuse is not None:
                     call = new_call("outgoing", arg)
                     calls.pop(call["id"])
+                    if msg.get("account") in apps:
+                        call.update(accountaor=msg["account"], app=apps[msg["account"]])
                     send(c, type="CALL_OUTGOING", **call)
                     send(c, type="CALL_CLOSED", **dict(call, param=refuse))
                     refuse = None
+                elif what == "dial" and msg.get("account") in apps:
+                    # from an app's account: its events say whose
+                    call = new_call("outgoing", arg)
+                    call.update(accountaor=msg["account"], app=apps[msg["account"]])
+                    send(c, type="CALL_OUTGOING", **call)
+                    send(c, type="CALL_RINGING", **call)
+                    answer_at[call["id"]] = time.time() + 1.5
                 elif what == "dial":
                     call = new_call("outgoing", arg)
                     send(c, type="CALL_RINGING", **call)
@@ -270,7 +279,9 @@ while True:
                 elif what == "accept" and arg in calls:
                     send(c, type="CALL_ESTABLISHED", **calls[arg])
                 elif what == "hangup":
-                    for cid in ([arg] if arg in calls else list(calls)):
+                    # "CALL-ID scode=486": that call; none named, every one
+                    cid0 = arg.split(" ")[0]
+                    for cid in ([cid0] if cid0 in calls else [] if cid0 else list(calls)):
                         send(c, type="CALL_CLOSED", **calls.pop(cid))
                         answer_at.pop(cid, None)
     except OSError:

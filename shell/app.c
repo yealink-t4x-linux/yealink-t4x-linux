@@ -236,12 +236,25 @@ static void route_sync(void)
         phone_app_lost();   /* a call it was showing becomes the phone's */
         app.route = T48_ROUTE_SPEAKER;
     }
+    /* the app's own call (level 11) goes when it leaves the front, and follows the route */
+    if (app.state != APP_RUNNING && appsip_in_call()) appsip_hangup("Not in front");
+    else appsip_route();
     int want = !app_phone_keys() ? T48AC_ROUTE_NONE
              : app.route == T48_ROUTE_HANDSET ? T48AC_ROUTE_HANDSET
              : app.route == T48_ROUTE_HEADSET ? T48AC_ROUTE_HEADSET : T48AC_ROUTE_NONE;
     if (want == app.route_told || !audioc_connected()) return;
     audioc_approute(want);
     app.route_told = want;
+}
+
+/* Where the app's own call is heard: as it asked if it has the phone keys,
+ * else the handset while lifted, else the loudspeaker */
+int app_call_route(void)
+{
+    if (app_phone_keys())
+        return app.route == T48_ROUTE_HANDSET ? T48AC_ROUTE_HANDSET : app.route == T48_ROUTE_HEADSET ? T48AC_ROUTE_HEADSET
+             : T48AC_ROUTE_SPEAKER;
+    return phone_hook_off() ? T48AC_ROUTE_HANDSET : T48AC_ROUTE_SPEAKER;
 }
 
 /* An incoming call while it has the phone keys: it shows it (CALLS 1), or the
@@ -865,6 +878,20 @@ void app_readable(void)
                 memcpy(&r, p, sizeof r);
                 if (h.len < sizeof r + (size_t)r.headers_len + r.body_len) { misbehaved("Protocol error"); return; }
                 appsip_request(&r, (const char *)p + sizeof r, (const char *)p + sizeof r + r.headers_len);
+            }
+        } else if (h.type == T48_MSG_DIAL || h.type == T48_MSG_HANGUP || h.type == T48_MSG_DTMF) {
+            if (h.type == T48_MSG_DIAL && h.len >= sizeof(struct t48_msg_dial)) {
+                struct t48_msg_dial d;
+                memcpy(&d, p, sizeof d);
+                if (sip_ok()) appsip_dial(&d);
+                else {
+                    struct t48_msg_call_state st = {T48_APPCALL_IDLE, d.slot, 0, "", "Not permitted"};
+                    send_msg(T48_MSG_CALL_STATE, &st, sizeof st);
+                }
+            } else if (h.type == T48_MSG_HANGUP) {
+                appsip_hangup("Hung up");
+            } else if (h.type == T48_MSG_DTMF && h.len >= sizeof(struct t48_msg_dtmf)) {
+                appsip_dtmf(p[0]);
             }
         } else if (h.type == T48_MSG_PAUSED) {
             if (app.state == APP_PAUSING) freeze();

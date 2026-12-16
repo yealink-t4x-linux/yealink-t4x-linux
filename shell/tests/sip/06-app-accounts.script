@@ -48,6 +48,56 @@ expect app
 # a request from an account it has not got
 key 3
 waitlog sipapp: answer to 2: 0 No such account
+# its own call, from hs1: on the loudspeaker, its lamp lit, and nothing of the phone's
+key 4
+waitlog sip: > dial 800 from sip:hs1@pbx.example.org
+waitlog sipapp: call ringing from 0
+waitlog sipapp: call up from 0
+expect app
+expectstate phone idle
+expectstate route speaker
+expectstate lamp.speaker on
+# the handset lifted takes it, put down gives it back to the loudspeaker
+hook off
+waitstate route handset 1000
+expect app
+hook on
+waitstate route speaker 1000
+expect app
+# a tone, and a phone key that would start a call of the phone's does nothing
+key 5
+waitlog sip: > sndcode D from sip:hs1@pbx.example.org
+key redial
+expect app
+expectstate phone idle
+# the owner's call meanwhile is turned away busy, and is in the calls list as missed
+run sh -c "echo incoming 1004 > simdata/sip.sock.cmd"
+waitlog phone: call from 1004 turned away busy: the app in front is on a call
+expect app
+expectstate history 1
+# hung up by the app: the sound and the lamp go back
+key 6
+waitlog sipapp: call idle from 0, sip:800@pbx.example.org, 0 Hung up
+expectstate route none
+expectstate lamp.speaker off
+expectstate history 1
+# refused by the far end: the app has the status
+run sh -c "echo refuse '486 Busy Here' > simdata/sip.sock.cmd"
+wait 200
+key 4
+waitlog sipapp: call idle from 0, sip:800@pbx.example.org, 486 Busy Here
+expectstate route none
+# Home hangs it up
+key 4
+waitlog sipapp: call up from 0
+key x 1000
+waitlog app sipapp: call ended: Not in front
+waitscreen launcher 2000
+expectstate route none
+key ok
+waitframe 3000
+expect app
+waitlog sipapp: call idle from 0, sip:800@pbx.example.org, 0 Not in front
 # hs2 again with a password its server refuses: the app is told, the owner's account is not touched
 key 2
 waitlog sip: > sipacct_del sip:hs2@pbx.example.org

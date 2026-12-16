@@ -290,6 +290,42 @@ const char *t48_sip_reason(const t48_event *ev)
     return kept_reason[ev->key];
 }
 
+/* the app's own call, as the last CALL_STATE said */
+static struct t48_msg_call_state appcall;
+
+void t48_dial(int slot, const char *number)
+{
+    struct t48_msg_dial d;
+    if (shell_api < 11 || slot < 0 || slot >= T48_APP_ACCOUNTS || !number || strlen(number) >= sizeof d.uri) return;
+    memset(&d, 0, sizeof d);
+    d.slot = (uint8_t)slot;
+    copy(d.uri, sizeof d.uri, number);
+    send_msg(T48_MSG_DIAL, &d, sizeof d);
+}
+
+void t48_hangup(void) { if (shell_api >= 11) send_msg(T48_MSG_HANGUP, NULL, 0); }
+
+void t48_dtmf(int key)
+{
+    struct t48_msg_dtmf m = {(uint8_t)key, {0}};
+    if (shell_api >= 11) send_msg(T48_MSG_DTMF, &m, sizeof m);
+}
+
+int t48_appcall_state(void) { return appcall.state; }
+const char *t48_appcall_peer(void) { return appcall.peer; }
+int t48_appcall_code(void) { return appcall.code; }
+const char *t48_appcall_reason(void) { return appcall.reason; }
+
+static void appcall_msg(const unsigned char *p, t48_event *ev)
+{
+    memcpy(&appcall, p, sizeof appcall);
+    appcall.peer[sizeof appcall.peer - 1] = appcall.reason[sizeof appcall.reason - 1] = 0;
+    memset(ev, 0, sizeof *ev);
+    ev->type = T48_EV_APPCALL;
+    ev->state = appcall.state;
+    ev->id = appcall.slot;
+}
+
 /* 0 for a slot we have not got: not reported */
 static int account_msg(const unsigned char *p, t48_event *ev)
 {
@@ -577,6 +613,7 @@ static int rx_event(t48_event *ev)
         if (type == T48_MSG_ACCOUNT_STATE && len >= sizeof(struct t48_msg_account_state)) { if (account_msg(p, ev)) return 1; continue; }
         if (type == T48_MSG_SIP_NOTIFY && len >= sizeof(struct t48_msg_sip_notify)) { if (notify_msg(p, len, ev)) return 1; continue; }
         if (type == T48_MSG_SIP_RESPONSE && len >= sizeof(struct t48_msg_sip_response)) { response_msg(p, ev); return 1; }
+        if (type == T48_MSG_CALL_STATE && len >= sizeof(struct t48_msg_call_state)) { appcall_msg(p, ev); return 1; }
         if (type == T48_MSG_PORT_OPENED && len >= sizeof(struct t48_msg_port_opened)) {
             /* not asked for, or after its asker gave up: the port is not wanted */
             struct t48_msg_port_opened o;

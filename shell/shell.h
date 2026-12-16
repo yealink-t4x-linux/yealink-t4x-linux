@@ -368,6 +368,14 @@ int appsip_event(const char *type, const char *json, const char *end);   /* 1: a
 int appsip_response(const char *token, int ok, const char *data);         /* 1: the answer to one of ours */
 void appsip_link(int up);                    /* baresip's control socket came or went */
 void appsip_gone(void);                      /* the app has ended: its accounts go */
+void appsip_dial(const struct t48_msg_dial *d);   /* the app's own call (level 11) */
+void appsip_hangup(const char *why);
+void appsip_dtmf(int key);
+int appsip_in_call(void);
+void appsip_route(void);                     /* where its sound goes may have changed */
+void phone_app_call_route(int route);        /* the app's call's sound to T48AC_ROUTE_*, -1 when over */
+int phone_busy(void);                        /* the owner is on a call, making one, or being offered one */
+int app_call_route(void);                    /* where the app's call is heard now: T48AC_ROUTE_* */
 
 /* the audio service's control socket (audioc.c) */
 void audioc_init(const char *socket_path);

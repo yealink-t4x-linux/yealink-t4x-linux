@@ -30,8 +30,9 @@
  * 10 added the app's own volume: VOLUME, and VOLUP and VOLDOWN as KEY to an app
  * that has sent it. An older shell skips VOLUME and keeps the volume keys.
  * 11 added the app's own SIP accounts (ACCOUNT, ACCOUNT_STATE), the NOTIFYs
- * sent to them (SIP_NOTIFY) and requests sent from them (SIP_REQUEST,
- * SIP_RESPONSE), for an app with the "sip" permission. */
+ * sent to them (SIP_NOTIFY), requests sent from them (SIP_REQUEST,
+ * SIP_RESPONSE) and calls made from them (DIAL, HANGUP, DTMF, CALL_STATE),
+ * for an app with the "sip" permission. */
 #define T48_API_LEVEL 11
 #define T48_API_MODULES 9   /* the level a module needs ("module_of" in its manifest): older shells refuse it */
 
@@ -71,6 +72,7 @@ struct t48_msg_hdr {
 #define T48_MSG_ACCOUNT_STATE 15  /* level 11: struct t48_msg_account_state: one of the app's accounts changed */
 #define T48_MSG_SIP_NOTIFY 16     /* level 11: struct t48_msg_sip_notify, then the body: a NOTIFY to one of them */
 #define T48_MSG_SIP_RESPONSE 17   /* level 11: struct t48_msg_sip_response: the answer to a SIP_REQUEST */
+#define T48_MSG_CALL_STATE 18     /* level 11: struct t48_msg_call_state: the app's own call changed */
 
 /* app to shell */
 #define T48_MSG_READY 0x81   /* struct t48_msg_ready; the answer to START */
@@ -89,6 +91,9 @@ struct t48_msg_hdr {
 #define T48_MSG_VOLUME 0x8d        /* level 10: struct t48_msg_volume: play my sound at this volume */
 #define T48_MSG_ACCOUNT 0x8e       /* level 11: struct t48_msg_account: register one of my accounts, or remove it */
 #define T48_MSG_SIP_REQUEST 0x8f   /* level 11: struct t48_msg_sip_request, then headers and body: send it from my account */
+#define T48_MSG_DIAL 0x90          /* level 11: struct t48_msg_dial: call out from my account */
+#define T48_MSG_HANGUP 0x91        /* level 11: no payload: end my call */
+#define T48_MSG_DTMF 0x92          /* level 11: struct t48_msg_dtmf: send a tone in my call */
 
 #define T48_FORMAT_XRGB8888 0  /* one 32-bit word per pixel, 0x00RRGGBB */
 
@@ -523,6 +528,42 @@ struct t48_msg_sip_response {
     uint16_t code;         /* the final answer's status; 0: not sent */
     uint16_t pad;
     char reason[64];       /* its reason phrase, or why it was not sent */
+};
+
+/* The app's own call (level 11, the "sip" permission): one at a time, out
+ * from one of its accounts, while it is in front. The phone's screens stay
+ * away and its call list never has it. DIAL is answered by CALL_STATE as the
+ * call goes: calling, ringing, up, and idle when it ends, with the far end's
+ * status and reason, or with code 0 and why it was not made ("Not in front",
+ * "Busy" while the owner is on a call, "No such account"). HANGUP ends it;
+ * DTMF sends a tone, 0-9 * # and A-D, as an RFC 2833 event. The call is
+ * heard on the loudspeaker; the handset lifted moves it there and put down
+ * moves it back; an app with the phone keys (override-phone) chooses with
+ * ROUTE. The app leaving the front (Home, an owner's call it does not show)
+ * or ending hangs it up. While it is up, the owner's calls are turned away
+ * busy. */
+#define T48_APPCALL_IDLE 0       /* no call: it ended, or was never made */
+#define T48_APPCALL_CALLING 1    /* asked for, the far end not yet ringing */
+#define T48_APPCALL_RINGING 2    /* the far end is ringing */
+#define T48_APPCALL_UP 3         /* answered */
+
+struct t48_msg_dial {
+    uint8_t slot;          /* the account it goes out from */
+    uint8_t pad[3];
+    char uri[128];         /* a number at the account's server, or "sip:user@host" */
+};
+
+struct t48_msg_dtmf {
+    uint8_t key;           /* '0' to '9', '*', '#', 'A' to 'D' */
+    uint8_t pad[3];
+};
+
+struct t48_msg_call_state {
+    uint8_t state;         /* T48_APPCALL_* */
+    uint8_t slot;
+    uint16_t code;         /* IDLE: the status it ended with, 0 if none or not made */
+    char peer[128];        /* who: the URI dialled, then the far end's */
+    char reason[64];       /* IDLE: why it ended or was not made */
 };
 
 struct t48_msg_rect {
