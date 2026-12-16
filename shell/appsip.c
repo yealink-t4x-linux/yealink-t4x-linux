@@ -14,8 +14,11 @@
  * still there from before is removed, and the running app's are added again
  * (baresip may have started again without them).
  *
- * A call to an app's account is turned away busy: an app has no calls of
- * its own here. */
+ * The app may make one call at a time from its accounts, while it is in
+ * front (docs/app-protocol.md#calls). It never reaches the phone's screens
+ * or its call list; phone.c only puts its sound where it should be and
+ * lights the lamps. It ends when the app leaves the front or ends. A call
+ * to an app's account is turned away busy: apps do not answer calls. */
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +36,15 @@ static struct slot {
 } S[T48_APP_ACCOUNTS];
 
 static char owner[64];    /* the app whose accounts these are, "" for none */
+
+/* the app's call */
+static struct {
+    int state;            /* T48_APPCALL_* */
+    int slot;
+    int dialling;         /* our "dial" waits for its answer */
+    char id[160];         /* baresip's, "" until the first event of it */
+    char peer[128];
+} C;
 
 /* sipacct_add commands waiting for their answer, oldest first: the slot each was for */
 static int adds[T48_APP_ACCOUNTS * 2], nadds;
@@ -290,6 +302,138 @@ static void module(const char *param)
     app_send(T48_MSG_SIP_NOTIFY, b, sizeof m + len);
 }
 
+/* ---------- the app's call ---------- */
+
+static void call_tell(int code, const char *reason)
+{
+    struct t48_msg_call_state m;
+    memset(&m, 0, sizeof m);
+    m.state = (uint8_t)C.state;
+    m.slot = (uint8_t)C.slot;
+    m.code = (uint16_t)code;
+    snprintf(m.peer, sizeof m.peer, "%s", C.peer);
+    snprintf(m.reason, sizeof m.reason, "%s", reason ? reason : "");
+    app_send(T48_MSG_CALL_STATE, &m, sizeof m);
+}
+
+/* refused before it was made: the app is told, nothing changes */
+static void call_refuse(int slot, const char *uri, const char *why)
+{
+    struct t48_msg_call_state m;
+    memset(&m, 0, sizeof m);
+    m.state = T48_APPCALL_IDLE;
+    m.slot = (uint8_t)slot;
+    snprintf(m.peer, sizeof m.peer, "%s", uri);
+    snprintf(m.reason, sizeof m.reason, "%s", why);
+    logmsg("app %s: call to %s not made: %s", app_id(), uri, why);
+    app_send(T48_MSG_CALL_STATE, &m, sizeof m);
+}
+
+/* it has ended (or never got going): the sound goes back, the app is told */
+static void call_over(int code, const char *reason)
+{
+    if (C.state == T48_APPCALL_IDLE && !C.dialling) return;
+    logmsg("app %s: call ended%s%s", owner, reason && reason[0] ? ": " : "", reason ? reason : "");
+    C.state = T48_APPCALL_IDLE;
+    C.id[0] = 0;
+    phone_app_call_route(-1);
+    call_tell(code, reason);
+}
+
+int appsip_in_call(void) { return C.state != T48_APPCALL_IDLE; }
+
+/* where its sound goes: the app's own choice if it has the phone keys, else the handset when lifted,
+ * else the loudspeaker. Again whenever that may have changed. */
+void appsip_route(void)
+{
+    if (C.state != T48_APPCALL_IDLE) phone_app_call_route(app_call_route());
+}
+
+void appsip_dial(const struct t48_msg_dial *d)
+{
+    char uri[sizeof d->uri];
+    int i = d->slot;
+
+    take(uri, d->uri, sizeof uri);
+    const char *why = NULL;
+    if (i >= T48_APP_ACCOUNTS || !S[i].used) why = "No such account";
+    else if (!uri[0] || !value_ok(uri, NULL)) why = "Bad number";
+    else if (app_state() != APP_RUNNING) why = "Not in front";
+    else if (C.state != T48_APPCALL_IDLE) why = "Already in a call";
+    else if (phone_busy()) why = "Busy";
+    else if (!sipc_connected()) why = "No service";
+    if (why) { call_refuse(i, uri, why); return; }
+
+    memset(&C, 0, sizeof C);
+    C.slot = i;
+    C.state = T48_APPCALL_CALLING;
+    C.dialling = 1;
+    snprintf(C.peer, sizeof C.peer, "%s", uri);
+    logmsg("app %s: calling %s from account %d", owner, uri, i);
+    sipc_cmd_from(S[i].aor, "dial", uri);
+    phone_app_call_route(app_call_route());
+    call_tell(0, NULL);
+}
+
+void appsip_hangup(const char *why)
+{
+    if (C.state == T48_APPCALL_IDLE) return;
+    if (C.id[0]) sipc_cmd("hangup", C.id);
+    else sipc_cmd_from(S[C.slot].aor, "hangup", NULL);   /* baresip has not named it yet: the account's call */
+    call_over(0, why);
+}
+
+void appsip_dtmf(int key)
+{
+    char d[2] = {(char)toupper(key), 0};
+    if (C.state != T48_APPCALL_UP || !strchr("0123456789*#ABCD", d[0]) || !d[0]) return;
+    sipc_cmd_from(S[C.slot].aor, "sndcode", d);
+    audioc_key(d[0] >= 'A' && d[0] <= 'D' ? '#' : d[0]);   /* the owner hears a key tone, as in a call of the phone's */
+}
+
+/* "486 Busy Here": its status, and the rest */
+static int status_of(const char *param, const char **rest)
+{
+    int code = 0;
+    const char *p = param;
+    while (*p >= '0' && *p <= '9' && p - param < 3) code = code * 10 + (*p++ - '0');
+    if (p - param != 3 || (*p && *p != ' ')) { *rest = param; return 0; }
+    *rest = *p ? p + 1 : p;
+    return code;
+}
+
+static void call_event(int slot, const char *type, const char *j, const char *e)
+{
+    char id[160] = "", dir[12] = "", param[200] = "", peer[160] = "";
+    t48_json_str(t48_json_get(j, e, "id"), e, id, sizeof id);
+    t48_json_str(t48_json_get(j, e, "direction"), e, dir, sizeof dir);
+    t48_json_str(t48_json_get(j, e, "param"), e, param, sizeof param);
+    t48_json_str(t48_json_get(j, e, "peeruri"), e, peer, sizeof peer);
+    int ours = C.state != T48_APPCALL_IDLE && slot == C.slot &&
+               (C.id[0] ? !strcmp(id, C.id) : !strcmp(dir, "outgoing") && strcmp(type, "CLOSED"));
+    if (!ours) {
+        /* anything else on its accounts (a call already over, one baresip made by itself): ended */
+        if (strcmp(type, "CLOSED") && id[0]) sipc_cmd("hangup", id);
+        return;
+    }
+    if (!C.id[0]) snprintf(C.id, sizeof C.id, "%s", id);
+    if (peer[0]) snprintf(C.peer, sizeof C.peer, "%s", peer);
+    if (!strcmp(type, "RINGING") || !strcmp(type, "PROGRESS")) {
+        if (C.state == T48_APPCALL_CALLING) { C.state = T48_APPCALL_RINGING; call_tell(0, NULL); }
+    } else if (!strcmp(type, "ESTABLISHED")) {
+        if (C.state != T48_APPCALL_UP) {
+            logmsg("app %s: call up", owner);
+            C.state = T48_APPCALL_UP;
+            call_tell(0, NULL);
+        }
+    } else if (!strcmp(type, "CLOSED")) {
+        const char *rest;
+        int code = status_of(param, &rest);
+        C.dialling = 0;
+        call_over(code, rest);
+    }
+}
+
 int appsip_event(const char *type, const char *j, const char *e)
 {
     char app[72] = "", aor[160] = "";
@@ -322,6 +466,7 @@ int appsip_event(const char *type, const char *j, const char *e)
     }
     int i = mine ? slot_of_aor(aor) : -1;
     if (i < 0) return 1;
+    if (!strncmp(type, "CALL_", 5)) { call_event(i, type + 5, j, e); return 1; }
     char param[80] = "";
     t48_json_str(pv, e, param, sizeof param);
     if (!strcmp(type, "REGISTER_OK") && S[i].state != T48_ACCOUNT_REGISTERED) {
@@ -339,6 +484,11 @@ int appsip_event(const char *type, const char *j, const char *e)
 
 int appsip_response(const char *token, int ok, const char *data)
 {
+    if (!strcmp(token, "dial") && C.dialling) {
+        C.dialling = 0;
+        if (!ok) call_over(0, data[0] ? data : "Call failed");
+        return 1;
+    }
     if (!strcmp(token, "sipacct_add")) {
         int i = nadds ? adds[0] : -1;
         if (nadds) memmove(adds, adds + 1, (size_t)--nadds * sizeof adds[0]);
@@ -374,6 +524,8 @@ void appsip_link(int up)
     for (int p = 0; p < PENDING; p++)
         if (req[p].used) { req[p].used = 0; respond(req[p].token, 0, "No service"); }
     if (!up) {
+        C.dialling = 0;
+        call_over(0, "No service");
         for (int i = 0; i < T48_APP_ACCOUNTS; i++)
             if (S[i].used) tell(i, T48_ACCOUNT_FAILED, "No service");
         return;
@@ -386,6 +538,9 @@ void appsip_link(int up)
 
 void appsip_gone(void)
 {
+    if (C.state != T48_APPCALL_IDLE && sipc_connected()) appsip_hangup("App closed");
+    memset(&C, 0, sizeof C);
+    phone_app_call_route(-1);
     /* owner is set by the app's first ACCOUNT: one that had none has nothing to clear */
     if (owner[0] && sipc_connected()) {
         sipc_cmd("sipacct_clear", owner);

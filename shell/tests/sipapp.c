@@ -9,7 +9,9 @@
  * accounts, every NOTIFY that comes to them, and answers each NOTIFY with one
  * of its own, from the same account, whose answer it logs too. 1 removes
  * hs2, 2 adds it again with a password its server refuses, 3 sends a request
- * from an account it has not got. X closes it. */
+ * from an account it has not got. 4 calls 800 from hs1, 5 sends the tone D
+ * in that call, 6 hangs it up; it logs each change to the call. X closes
+ * it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +19,7 @@
 
 static const char *me = "sipapp";
 static const char *const states[] = {"off", "registering", "registered", "failed", "refused"};
+static const char *const calls[] = {"idle", "calling", "ringing", "up"};
 
 static void draw(void)
 {
@@ -69,12 +72,18 @@ int main(void)
                                       "Event: test-status\r\nContent-Type: application/test+xml\r\n", body);
             fprintf(stderr, "%s: sent status, token %d\n", me, tok);
         }
+        if (ev.type == T48_EV_APPCALL)
+            fprintf(stderr, "%s: call %s from %d, %s, %d %s\n", me, calls[ev.state % 4], ev.id, t48_appcall_peer(),
+                    t48_appcall_code(), t48_appcall_reason());
         if (ev.type == T48_EV_SIP_RESPONSE)
             fprintf(stderr, "%s: answer to %d: %d %s\n", me, ev.id, ev.state, t48_sip_reason(&ev));
         if (ev.type != T48_EV_KEY || !ev.state) continue;
         if (ev.key == T48_KEY_BACK) break;
         if (ev.key == '1') t48_account_set(1, NULL);
         if (ev.key == '2') headset(1, "hs2", "wrong");
+        if (ev.key == '4') t48_dial(0, "800");
+        if (ev.key == '5') t48_dtmf('D');
+        if (ev.key == '6') t48_hangup();
         if (ev.key == '3') fprintf(stderr, "%s: sent from nowhere, token %d\n", me, t48_sip_request(5, "MESSAGE", "sip:server@pbx.example.org", NULL, "hi"));
     }
     return 0;

@@ -64,6 +64,7 @@ Shell to app:
 | 15 | ACCOUNT_STATE | level 11: `u8 slot, u8 state, u8 0 x 2, char aor[128], char why[64]`. One of the app's [accounts](#sip-accounts) changed |
 | 16 | SIP_NOTIFY | level 11: `u8 slot, u8 0, u16 body_len, char event[64], char content_type[64]`, then the body. A NOTIFY came to one of them |
 | 17 | SIP_RESPONSE | level 11: `u32 token, u16 code, u16 0, char reason[64]`. The final answer to SIP_REQUEST; code 0: not sent, and why |
+| 18 | CALL_STATE | level 11: `u8 state, u8 slot, u16 code, char peer[128], char reason[64]`. The app's own [call](#calls) changed: 0 idle, 1 calling, 2 ringing, 3 up |
 
 App to shell:
 
@@ -84,6 +85,9 @@ App to shell:
 | 0x8d | VOLUME | level 10: `u8 level, u8 pad[3]`. Play my sound at this volume, 0 to 15, and send me the volume keys. See [The app's own volume](#the-apps-own-volume) |
 | 0x8e | ACCOUNT | level 11: `u8 slot, u8 on, u8 transport, u8 0, u32 regint, char user[64], char domain[64], char auth_user[64], char password[64], char proxy[128], char codecs[64]`. Register one of my [accounts](#sip-accounts) (on 1), or remove it (0) |
 | 0x8f | SIP_REQUEST | level 11: `u8 slot, u8 0, u16 headers_len, u16 body_len, u16 0, u32 token, char method[16], char uri[128]`, then the header lines and the body. Send it from that account |
+| 0x90 | DIAL | level 11: `u8 slot, u8 0 x 3, char uri[128]`. [Call](#calls) a number at that account's server, or a `sip:` URI, from it |
+| 0x91 | HANGUP | level 11: none. End my call |
+| 0x92 | DTMF | level 11: `u8 key, u8 0 x 3`. Send a tone in my call: `0`-`9`, `*`, `#`, `A`-`D` |
 
 Key codes: digits, `*` and `#` are their ASCII characters; up 0x100, down 0x101, left 0x102, right 0x103, OK 0x104, back 0x105. Level 3: the four soft keys of a phone that has them, left to right, 0x110 to 0x113.
 
@@ -248,7 +252,7 @@ With libt48: `t48_ports()` gives the list, kept up to date as `T48_EV_PORT` come
 
 Level 11, for an app whose manifest has the `sip` permission and that answered READY with 11 or more. The app has up to 8 accounts of its own, numbered 0 to 7 by the app, beside the owner's: an app that stands in for a terminal of some system registers as that terminal, hears what its server tells it, and answers. baresip keeps them (t48sipmsg, [sip.md](sip.md#an-apps-accounts)).
 
-- **They are the app's alone.** The phone never calls out from them or shows them; a call that comes to one is turned away busy. They register while the app runs, in front or not, and the shell removes them, which unregisters them, when it ends. If baresip starts again they are registered again.
+- **They are the app's alone.** The phone never calls out from them or shows them; a call that comes to one is turned away busy: apps make calls, and do not answer them. They register while the app runs, in front or not, and the shell removes them, which unregisters them, when it ends. If baresip starts again they are registered again.
 - **ACCOUNT** registers one with those details, or registers it again with new ones, and with `on` 0 removes it. Strings are zero-terminated. `domain` is the server's host, with `:port` if not the usual; `auth_user` empty is `user`; `proxy` is an outbound proxy (host, host:port, or a `sip:` or `sips:` URI), empty for none; `codecs` are baresip's names in order with commas between (`G726-32/8000/1,PCMU/8000/1`), empty for the phone's own; `transport` 0 UDP, 1 TCP, 2 TLS; `regint` 60 to 86400 seconds, 0 for 600. None may hold `;`, `<`, `>`, `"` or spaces: baresip's accounts have no quoting. The password never reaches the log.
 - **ACCOUNT_STATE** follows each change: 0 off, 1 registering, 2 registered, 3 failed (`why` has the server's answer, `401 Unauthorized`, and baresip tries again), 3 also with `No service` while the phone has no SIP service, and it registers when the service is back; 4 refused: not taken, and `why` says why (`Bad user`, `Already an account`, `Not permitted`). `aor` is its address, `sip:user@domain`.
 - **SIP_NOTIFY.** A NOTIFY to one of them outside a call (a server telling its terminals something, with no subscription) is answered 200 by the phone and sent on with its Event and Content-Type, and its body up to 3072 bytes. A bigger one is answered and not sent on.
@@ -257,6 +261,18 @@ Level 11, for an app whose manifest has the `sip` permission and that answered R
 - Without the permission, ACCOUNT is answered with state 4 and `Not permitted`, and SIP_REQUEST with code 0 and the same.
 
 With libt48: `t48_account_set()` with a `t48_account`, or NULL to remove; `T48_EV_ACCOUNT` as each changes, and `t48_account_state()`, `t48_account_aor()`, `t48_account_why()`; `T48_EV_SIP_NOTIFY`, and `t48_sip_notify(&ev)` for the NOTIFY; `t48_sip_request()`, which returns the token, and `T48_EV_SIP_RESPONSE` with it as `id` and the status as `state`, the reason from `t48_sip_reason(&ev)`. `t48_sip_ok()` is 0 on an older shell. [`shell/tests/sipapp.c`](../shell/tests/sipapp.c) registers two accounts and answers what comes to them.
+
+### Calls
+
+The same permission lets the app make one call at a time from its accounts, and draw it itself: a terminal that dials a menu and steers it with tones. A call sends the microphone to the far end, which is why it goes with the permission and why the owner always sees it.
+
+- **Only in front.** DIAL is refused while the app is off the screen, and the call is hung up the moment it leaves the front (Home, an owner's call it does not show) or ends. Nothing makes a call the owner cannot see.
+- **CALL_STATE** follows DIAL: 1 calling, 2 the far end ringing, 3 up, and 0 when it is over, with the far end's status and reason (`486`, `Busy Here`), or code 0 and why (`Hung up`, `Not in front`). One refused before it was made is a CALL_STATE 0 with code 0 and why: `Not in front`, `Already in a call`, `Busy` (the owner is on a call), `No such account`, `Bad number`, `No service`, `Not permitted`. `peer` is what was dialled, then the far end's URI.
+- **Its sound** is on the loudspeaker, with the Speaker lamp lit. Lifting the handset moves it there, and putting it down moves it back. An app that also has the [phone keys](#phone-keys) gets the handset as a key instead, and chooses with ROUTE. The volume keys set the call's volume and Mute mutes it, unless the app holds [its own volume](#the-apps-own-volume). The other phone keys do nothing while the call is up.
+- **DTMF** sends `0`-`9`, `*`, `#` and `A`-`D` as RFC 2833 events, and the owner hears a key tone.
+- **The phone stays out.** No call screen, no entry in the calls list. A call to the owner's accounts while it is up is turned away busy, and is in the calls list as missed.
+
+With libt48: `t48_dial()`, `t48_hangup()`, `t48_dtmf()`, and `T48_EV_APPCALL` with the state; `t48_appcall_peer()`, `t48_appcall_code()` and `t48_appcall_reason()` say the rest.
 
 ## The theme
 
@@ -362,7 +378,7 @@ An installed app is a folder holding `manifest.json`, the program and an icon. T
 - `name`, `version` and `description` are shown to the owner; `t48-pack` (in the SDK) needs `name` and `version`, and copies `description` into the feed.
 - `category`: one of `General`, `Games`, `Radio`, `Tools`, `Media`, as written. The app manager groups apps by it ([apps.md](apps.md)); without one the app is General. `t48-pack` refuses any other value and copies it into the feed. Older firmware ignores it.
 - `icon` is a binary PPM (P6) up to 96 x 96 for now; without one the launcher shows the name's first letter. PNG will follow when libt48 can read it.
-- `permissions` is shown to the owner by the app manager ([apps.md](apps.md)). `audio-out` is enforced: without it the app is given no [sound](#sound). `lamps` is enforced: without it the app cannot set a [lamp](#lamps). `audio-in` is enforced: without it the app is given no [microphone](#microphone). `override-phone` is enforced: without it the app gets no [phone keys](#phone-keys). `serial` is enforced: without it the app is told of no [serial port](#serial-ports) and given none. `sip` is enforced: without it the app has no [accounts](#sip-accounts) of its own. `network` is not enforced yet.
+- `permissions` is shown to the owner by the app manager ([apps.md](apps.md)). `audio-out` is enforced: without it the app is given no [sound](#sound). `lamps` is enforced: without it the app cannot set a [lamp](#lamps). `audio-in` is enforced: without it the app is given no [microphone](#microphone). `override-phone` is enforced: without it the app gets no [phone keys](#phone-keys). `serial` is enforced: without it the app is told of no [serial port](#serial-ports) and given none. `sip` is enforced: without it the app has no [accounts](#sip-accounts) of its own and makes no [calls](#calls). `network` is not enforced yet.
 - `module_of` (level 9): the id of the app this package is a [module](#modules) of. Such a package needs `api` 9 or more and is never an app itself.
 - `settings`: each has a `key`, a `label`, a `type` (`text`, `number`, `bool` or `password`) and a `default`, and reaches the app as a SETTING message. The value is the manifest's default unless the owner has changed it in Settings, App settings ([settings.md](settings.md#an-apps-settings)), which keeps it in `/data/config/apps/<id>.conf`. Up to 16; the rest are ignored. Two more words are optional, and older firmware ignores them, showing the settings in one list with the label alone:
   - `group`: the heading a setting is shown under, up to 47 characters. A heading goes where the group changes from the setting before, so keep a group's settings together; a setting with none has no heading. Labels can then be short: `"Name"` under `"Camera 1"`, not `"Camera 1 name"`. The phone's keyboard shows the two together, `Camera 1: Name`.

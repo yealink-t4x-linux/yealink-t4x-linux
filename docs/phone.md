@@ -138,6 +138,10 @@ Emergency and service numbers, then the UK numbers that are always eleven digits
 
 Right on the idle screen, Settings, Do not disturb, or the Accounts page of the web setup ([web.md](web.md)), on both models. While it is on, callers are told the phone is not available (SIP 480), nothing rings, and each call is listed as missed. Calls out work as usual. It is kept in `/data/config/phone` (`dnd=on`) so it survives a restart. The idle screen's header says so with an amber lamp and DND after the network address, whatever notices are up.
 
+## An app's own call
+
+An app with the `sip` permission may make a call from accounts of its own while it is in front ([app-protocol.md](app-protocol.md#calls)). It draws the call itself: the phone's call screen never shows and the calls list never has it. The phone only carries its sound: the loudspeaker with the Speaker lamp, or the handset while lifted. Volume and Mute work on it; the other phone keys do nothing until it ends. A call to the owner's accounts meanwhile is turned away busy and listed as missed. The call is hung up when the app leaves the front.
+
 ## Call forwarding
 
 Issue [#77](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/77). Per account, in Settings, Accounts, the account, Call forwarding, or on the web setup page. Three kinds, each on or off with its own number, all off at first:

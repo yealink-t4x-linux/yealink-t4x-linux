@@ -264,6 +264,7 @@ enum {
     T48_EV_ACCOUNT,    /* level 11: one of the app's SIP accounts changed. id: its slot, state: T48_ACCOUNT_* */
     T48_EV_SIP_NOTIFY, /* level 11: a NOTIFY came to one of them. id: its slot; t48_sip_notify(ev) */
     T48_EV_SIP_RESPONSE, /* level 11: a request's final answer. id: its token, state: the status (0 not sent); t48_sip_reason(ev) */
+    T48_EV_APPCALL,    /* level 11: the app's own call changed. state: T48_APPCALL_*, id: its account; t48_appcall_*() */
 };
 
 typedef struct t48_event {
@@ -546,6 +547,25 @@ int t48_sip_request(int slot, const char *method, const char *uri, const char *h
 const t48_notify *t48_sip_notify(const t48_event *ev);
 /* the reason phrase of a T48_EV_SIP_RESPONSE, or why it was not sent; good until sixteen more */
 const char *t48_sip_reason(const t48_event *ev);
+
+/* The app's own call (level 11, the "sip" permission): one at a time, from
+ * one of its accounts, while it is in front. The app draws the call itself;
+ * the phone's call screen never shows. T48_EV_APPCALL follows each change:
+ * T48_APPCALL_CALLING, RINGING (the far end), UP, and IDLE when it ends or
+ * was never made, with the far end's status and why. It is heard on the
+ * loudspeaker, or the handset while that is lifted (or where t48_audio_route
+ * says, for an app with the phone keys). Leaving the front hangs it up.
+ *
+ *     t48_dial(0, "800");                    // from account 0
+ *     ... T48_EV_APPCALL, state T48_APPCALL_UP ...
+ *     t48_dtmf('D');                         // 0-9 * # and A-D, as RFC 2833 events */
+void t48_dial(int slot, const char *number);      /* a number at the account's server, or "sip:user@host" */
+void t48_hangup(void);
+void t48_dtmf(int key);
+int t48_appcall_state(void);                      /* T48_APPCALL_* */
+const char *t48_appcall_peer(void);               /* who: what was dialled, then the far end's URI */
+int t48_appcall_code(void);                       /* IDLE: the status it ended with, 0 if none */
+const char *t48_appcall_reason(void);             /* IDLE: why it ended or was not made */
 
 /* Other rates and stereo, in whole numbers and cheaply: 44100 or 48000 stereo
  * to the phone's format costs under 1% of its processor. Down, each output
