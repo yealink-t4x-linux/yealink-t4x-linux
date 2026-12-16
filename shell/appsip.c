@@ -157,7 +157,6 @@ void appsip_account(const struct t48_msg_account *a)
     else if (m.transport > T48_TRANSPORT_TLS) why = "Bad transport";
     else if (m.regint && (m.regint < 60 || m.regint > 86400)) why = "Bad registration interval";
     else if (slot_of_aor(S[i].aor) >= 0) why = "Already an account";
-    else if (!sipc_connected()) why = "No service";
     if (why) {
         logmsg("app %s: account %d (%s) refused: %s", owner, i, S[i].aor, why);
         tell(i, T48_ACCOUNT_REFUSED, why);
@@ -175,7 +174,9 @@ void appsip_account(const struct t48_msg_account *a)
     if (m.codecs[0]) snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";audio_codecs=%s", m.codecs);
     S[i].used = 1;
     logmsg("app %s: account %d is %s", owner, i, S[i].aor);
-    add(i);
+    /* with baresip not there yet, or starting again, it waits and is added when it is */
+    if (sipc_connected()) add(i);
+    else tell(i, T48_ACCOUNT_FAILED, "No service");
 }
 
 /* SIP_REQUEST, from an app that may have accounts */
