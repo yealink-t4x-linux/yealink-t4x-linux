@@ -25,7 +25,9 @@ run grep -q "sipapp: account 0 registered sip:hs1@pbx.example.org" sim.log
 # ; < > " and spaces cannot be put in an accounts line
 run grep -q "sipapp: account 2 refused .*because Bad user" sim.log
 # the line baresip is given, and no password in the log
-run grep -qx "sipapp <sip:hs1@pbx.example.org;transport=udp>;auth_pass=Secret-one;regint=120;answermode=manual;mwi=no;dtmfmode=rtpevent;audio_codecs=G726-32/8000/1,PCMU/8000/1" simdata/sip.sock.accounts
+# contact parameters with commas between, as baresip-0005 takes them
+run grep -qx "sipapp <sip:hs1@pbx.example.org;transport=udp>;auth_pass=Secret-one;regint=120;answermode=manual;mwi=no;dtmfmode=rtpevent;audio_codecs=G726-32/8000/1,PCMU/8000/1;contact_params=line=1,x-test=a" simdata/sip.sock.accounts
+run grep -qx "sipapp <sip:hs2@pbx.example.org;transport=udp>;auth_pass=Secret-two;regint=120;answermode=manual;mwi=no;dtmfmode=rtpevent;audio_codecs=G726-32/8000/1,PCMU/8000/1" simdata/sip.sock.accounts
 run sh -c "! grep -q Secret- sim.log"
 expectstate reg ok
 # a NOTIFY from their server reaches the app whole, and its answer goes from the same account
@@ -48,9 +50,14 @@ expect app
 # a request from an account it has not got
 key 3
 waitlog sipapp: answer to 2: 0 No such account
-# its own call, from hs1: on the loudspeaker, its lamp lit, and nothing of the phone's
+# header lines that will not do: not made
+key hash
+waitlog sipapp: call idle from 0, 800, 0 Bad headers
+run sh -c "! test -e simdata/sip.sock.dials"
+# its own call, from hs1, with its headers: on the loudspeaker, its lamp lit, and nothing of the phone's
 key 4
-waitlog sip: > dial 800 from sip:hs1@pbx.example.org
+waitlog sip: > sipdial sip:hs1@pbx.example.org 800, 2 header lines
+run sh -c "printf '800\\nCall-Info: x=1\\nX-Test: two words\\n----\\n' | cmp -s - simdata/sip.sock.dials"
 waitlog sipapp: call ringing from 0
 waitlog sipapp: call up from 0
 expect app
@@ -104,12 +111,20 @@ key 7
 waitlog sip: > mcjoin 239.1.2.3:5004 G726-32 115
 waitlog sipapp: multicast listening
 waitstate route speaker 1000
-expectstate lamp.speaker on
+# no call: the Speaker lamp stays off, and Speaker and Headset start none of the phone's
+expectstate lamp.speaker off
+key speaker
+key headset
+wait 200
+expect app
+expectstate phone idle
+expectstate route speaker
 # the handset lifted takes it, and the phone's screen does not; put down, back to the loudspeaker
 hook off
 waitstate route handset 1000
 expect app
 expectstate phone idle
+expectstate lamp.speaker off
 hook on
 waitstate route speaker 1000
 expect app

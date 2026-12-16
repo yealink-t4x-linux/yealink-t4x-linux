@@ -153,6 +153,7 @@ void appsip_account(const struct t48_msg_account *a)
     take(m.password, a->password, sizeof m.password);
     take(m.proxy, a->proxy, sizeof m.proxy);
     take(m.codecs, a->codecs, sizeof m.codecs);
+    take(m.contact_params, a->contact_params, sizeof m.contact_params);
     snprintf(S[i].aor, sizeof S[i].aor, "sip:%s@%s", m.user, m.domain);
 
     const char *why = NULL;
@@ -166,6 +167,12 @@ void appsip_account(const struct t48_msg_account *a)
     else if (!value_ok(proxy, "@/?") || !sip_host_ok(proxy, 0)) why = "Bad proxy";
     else if (strspn(m.codecs, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/,.-") != strlen(m.codecs))
         why = "Bad codecs";
+    /* URI parameters, semicolons between: unreserved characters, % escapes and = */
+    else if (strspn(m.contact_params, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'%=;") !=
+                 strlen(m.contact_params) ||
+             (m.contact_params[0] && (m.contact_params[0] == ';' || strstr(m.contact_params, ";;") ||
+                                      m.contact_params[strlen(m.contact_params) - 1] == ';')))
+        why = "Bad contact parameters";
     else if (m.transport > T48_TRANSPORT_TLS) why = "Bad transport";
     else if (m.regint && (m.regint < 60 || m.regint > 86400)) why = "Bad registration interval";
     else if (slot_of_aor(S[i].aor) >= 0) why = "Already an account";
@@ -183,7 +190,14 @@ void appsip_account(const struct t48_msg_account *a)
     if (proxy[0]) k += snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";outbound=\"%s:%s;transport=%s\"", scheme, proxy, t);
     k += snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";regint=%u;answermode=manual;mwi=no;dtmfmode=rtpevent",
                   m.regint ? (unsigned)m.regint : 600u);
-    if (m.codecs[0]) snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";audio_codecs=%s", m.codecs);
+    if (m.codecs[0]) k += snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";audio_codecs=%s", m.codecs);
+    if (m.contact_params[0]) {
+        /* commas between them in the line (sip/patches/baresip-0005), which has semicolons of its own */
+        char *c = S[i].line + k;
+        snprintf(c, sizeof S[i].line - (size_t)k, ";contact_params=%s", m.contact_params);
+        for (c += 16; *c; c++)
+            if (*c == ';') *c = ',';
+    }
     S[i].used = 1;
     logmsg("app %s: account %d is %s", owner, i, S[i].aor);
     /* with baresip not there yet, or starting again, it waits and is added when it is */
@@ -349,15 +363,45 @@ void appsip_route(void)
     if (C.state != T48_APPCALL_IDLE) phone_app_call_route(app_call_route());
 }
 
-void appsip_dial(const struct t48_msg_dial *d)
+/* An app's header lines for its INVITE, made into ours: "Name: value", each ending LF; NULL if they will not do */
+static const char *dial_headers(const char *h, size_t n, char *out, size_t size)
 {
-    char uri[sizeof d->uri];
+    size_t k = 0;
+    int lines = 0;
+
+    if (n > T48_DIAL_HEADERS_MAX) return NULL;
+    for (size_t j = 0; j < n;) {
+        const char *e = memchr(h + j, '\n', n - j);
+        size_t l = e ? (size_t)(e - (h + j)) : n - j, next = j + l + 1;
+        if (l && h[j + l - 1] == '\r') l--;
+        if (!l) return NULL;                                   /* an empty line */
+        const char *colon = memchr(h + j, ':', l);
+        if (!colon || colon == h + j || ++lines > 8) return NULL;
+        for (const char *c = h + j; c < h + j + l; c++)
+            if ((unsigned char)*c < ' ' || (unsigned char)*c >= 127) return NULL;
+        for (const char *c = h + j; c < colon; c++)
+            if (!isalnum((unsigned char)*c) && !strchr("-_.!%*+`'~", *c)) return NULL;   /* a token */
+        if (k + l + 2 > size) return NULL;
+        memcpy(out + k, h + j, l);
+        k += l;
+        out[k++] = '\n';
+        j = next;
+    }
+    out[k] = 0;
+    return out;
+}
+
+void appsip_dial(const struct t48_msg_dial *d, const char *headers)
+{
+    char uri[sizeof d->uri], hdrs[T48_DIAL_HEADERS_MAX + 16], cmd[sizeof S[0].aor + sizeof uri + sizeof hdrs + 4];
+    char shown[sizeof S[0].aor + sizeof uri + 32];
     int i = d->slot;
 
     take(uri, d->uri, sizeof uri);
     const char *why = NULL;
     if (i >= T48_APP_ACCOUNTS || !S[i].used) why = "No such account";
     else if (!uri[0] || !value_ok(uri, NULL)) why = "Bad number";
+    else if (!dial_headers(headers, d->headers_len, hdrs, sizeof hdrs)) why = "Bad headers";
     else if (app_state() != APP_RUNNING) why = "Not in front";
     else if (C.state != T48_APPCALL_IDLE) why = "Already in a call";
     else if (phone_busy()) why = "Busy";
@@ -370,7 +414,13 @@ void appsip_dial(const struct t48_msg_dial *d)
     C.dialling = 1;
     snprintf(C.peer, sizeof C.peer, "%s", uri);
     logmsg("app %s: calling %s from account %d", owner, uri, i);
-    sipc_cmd_from(S[i].aor, "dial", uri);
+    /* t48sipmsg's: the INVITE carries the app's headers, if any */
+    snprintf(cmd, sizeof cmd, "%s %s\n%s", S[i].aor, uri, hdrs);
+    int lines = 0;
+    for (const char *c = hdrs; *c; c++) lines += *c == '\n';
+    if (lines) snprintf(shown, sizeof shown, "%s %s, %d header line%s", S[i].aor, uri, lines, lines > 1 ? "s" : "");
+    else snprintf(shown, sizeof shown, "%s %s", S[i].aor, uri);
+    sipc_cmd_log(NULL, "sipdial", cmd, shown);
     phone_app_call_route(app_call_route());
     call_tell(0, NULL);
 }
@@ -484,7 +534,7 @@ int appsip_event(const char *type, const char *j, const char *e)
 
 int appsip_response(const char *token, int ok, const char *data)
 {
-    if (!strcmp(token, "dial") && C.dialling) {
+    if (!strcmp(token, "sipdial") && C.dialling) {
         C.dialling = 0;
         if (!ok) call_over(0, data[0] ? data : "Call failed");
         return 1;

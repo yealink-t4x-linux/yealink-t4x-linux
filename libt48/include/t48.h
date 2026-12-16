@@ -523,6 +523,7 @@ typedef struct t48_account {
     const char *codecs;             /* baresip's names, commas between: "G726-32/8000/1,PCMU/8000/1"; NULL: the phone's */
     int transport;                  /* T48_TRANSPORT_UDP (0), TCP or TLS */
     int regint;                     /* seconds between registrations, 60 to 86400; 0: 600 */
+    const char *contact_params;     /* in the Contact URI of its REGISTERs, semicolons between: "line=1"; NULL: none */
 } t48_account;
 
 typedef struct t48_notify {
@@ -561,6 +562,11 @@ const char *t48_sip_reason(const t48_event *ev);
  *     ... T48_EV_APPCALL, state T48_APPCALL_UP ...
  *     t48_dtmf('D');                         // 0-9 * # and A-D, as RFC 2833 events */
 void t48_dial(int slot, const char *number);      /* a number at the account's server, or "sip:user@host" */
+/* The same, with header lines of the app's in the INVITE: "Name: value", each
+ * ending CRLF ("Call-Info: x=1\r\n"); not the phone's own (Via, From, To,
+ * Contact, Content-Type and the like). NULL: none. Too many or too long, or
+ * one of the phone's: T48_APPCALL_IDLE, and t48_appcall_reason says why. */
+void t48_dial_headers(int slot, const char *number, const char *headers);
 void t48_hangup(void);
 void t48_dtmf(int key);
 int t48_appcall_state(void);                      /* T48_APPCALL_* */

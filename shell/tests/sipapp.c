@@ -42,7 +42,8 @@ static void draw(void)
 static void headset(int slot, const char *user, const char *password)
 {
     t48_account a = {.user = user, .domain = "pbx.example.org", .password = password,
-                     .codecs = "G726-32/8000/1,PCMU/8000/1", .regint = 120};
+                     .codecs = "G726-32/8000/1,PCMU/8000/1", .regint = 120,
+                     .contact_params = slot == 0 ? "line=1;x-test=a" : NULL};
     t48_account_set(slot, &a);
 }
 
@@ -95,7 +96,8 @@ int main(void)
         if (ev.key == T48_KEY_BACK) break;
         if (ev.key == '1') t48_account_set(1, NULL);
         if (ev.key == '2') headset(1, "hs2", "wrong");
-        if (ev.key == '4') t48_dial(0, "800");
+        if (ev.key == '4') t48_dial_headers(0, "800", "Call-Info: x=1\r\nX-Test: two words\r\n");
+        if (ev.key == T48_KEY_HASH) t48_dial_headers(0, "800", "Call-Info x=1\r\n");   /* no colon */
         if (ev.key == '5') t48_dtmf('D');
         if (ev.key == '6') t48_hangup();
         if (ev.key == '7') t48_mcast_join("239.1.2.3:5004", "G726-32", 115);

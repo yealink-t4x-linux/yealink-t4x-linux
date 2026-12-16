@@ -236,7 +236,8 @@ void t48_account_set(int slot, const t48_account *a)
         if ((a->user && strlen(a->user) >= sizeof m.user) || (a->domain && strlen(a->domain) >= sizeof m.domain) ||
             (a->auth_user && strlen(a->auth_user) >= sizeof m.auth_user) ||
             (a->password && strlen(a->password) >= sizeof m.password) ||
-            (a->proxy && strlen(a->proxy) >= sizeof m.proxy) || (a->codecs && strlen(a->codecs) >= sizeof m.codecs)) {
+            (a->proxy && strlen(a->proxy) >= sizeof m.proxy) || (a->codecs && strlen(a->codecs) >= sizeof m.codecs) ||
+            (a->contact_params && strlen(a->contact_params) >= sizeof m.contact_params)) {
             copy(m.user, sizeof m.user, "\"too long\"");
         } else {
             copy(m.user, sizeof m.user, a->user);
@@ -245,6 +246,7 @@ void t48_account_set(int slot, const t48_account *a)
             copy(m.password, sizeof m.password, a->password);
             copy(m.proxy, sizeof m.proxy, a->proxy);
             copy(m.codecs, sizeof m.codecs, a->codecs);
+            copy(m.contact_params, sizeof m.contact_params, a->contact_params);
         }
     }
     send_msg(T48_MSG_ACCOUNT, &m, sizeof m);
@@ -293,15 +295,25 @@ const char *t48_sip_reason(const t48_event *ev)
 /* the app's own call, as the last CALL_STATE said */
 static struct t48_msg_call_state appcall;
 
-void t48_dial(int slot, const char *number)
+void t48_dial_headers(int slot, const char *number, const char *headers)
 {
     struct t48_msg_dial d;
+    unsigned char b[sizeof d + T48_DIAL_HEADERS_MAX + 1];
+    size_t hl = headers ? strlen(headers) : 0;
+
     if (shell_api < 11 || slot < 0 || slot >= T48_APP_ACCOUNTS || !number || strlen(number) >= sizeof d.uri) return;
     memset(&d, 0, sizeof d);
     d.slot = (uint8_t)slot;
     copy(d.uri, sizeof d.uri, number);
-    send_msg(T48_MSG_DIAL, &d, sizeof d);
+    /* too long: one byte over, for the shell to refuse with a reason */
+    if (hl > T48_DIAL_HEADERS_MAX) hl = T48_DIAL_HEADERS_MAX + 1;
+    d.headers_len = (uint16_t)hl;
+    memcpy(b, &d, sizeof d);
+    if (hl) memcpy(b + sizeof d, headers, hl);
+    send_msg(T48_MSG_DIAL, b, sizeof d + hl);
 }
+
+void t48_dial(int slot, const char *number) { t48_dial_headers(slot, number, NULL); }
 
 void t48_hangup(void) { if (shell_api >= 11) send_msg(T48_MSG_HANGUP, NULL, 0); }
 

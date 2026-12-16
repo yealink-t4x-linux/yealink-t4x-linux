@@ -188,8 +188,10 @@ static void set_route(int r)
 
 static void update_lamps(void)
 {
-    leds_set(LAMP_SPEAKER, P.route == T48AC_ROUTE_SPEAKER ? LAMP_ON : LAMP_OFF);
-    leds_set(LAMP_HEADSET, P.route == T48AC_ROUTE_HEADSET ? LAMP_ON : LAMP_OFF);
+    /* not for an app's multicast group alone: it plays for as long as the app is in front, which is no call */
+    int call = !(P.app_mcast && !P.app_call && P.st == PH_IDLE);
+    leds_set(LAMP_SPEAKER, call && P.route == T48AC_ROUTE_SPEAKER ? LAMP_ON : LAMP_OFF);
+    leds_set(LAMP_HEADSET, call && P.route == T48AC_ROUTE_HEADSET ? LAMP_ON : LAMP_OFF);
     leds_set(LAMP_MUTE, P.muted || P.app_talk ? LAMP_ON : LAMP_OFF);   /* lit too while an app talks to a group */
     /* the lamp at the top right, as Yealink has it: fast for a call ringing, slow for voicemail, on for missed calls */
     leds_set(LAMP_MESSAGE, P.st == PH_INCOMING || P.o_st == O_WAITING ? LAMP_BLINK :
@@ -1677,8 +1679,10 @@ void phone_key(int code, int down)
     int digit = (code >= '0' && code <= '9') || code == T48_KEY_STAR || code == T48_KEY_HASH;
     int number_only = 0;       /* the key changed the dialler's number and nothing else on the screen */
     if (!down) { if (code == '0') plus_up(); return; }
-    /* the app's own call: volume and mute only. The rest would start a call of ours, and take the screen from it. */
-    if (P.app_call && P.st == PH_IDLE && code != SK_VOLUP && code != SK_VOLDOWN && code != SK_MUTE) return;
+    /* the app's own call, or its multicast group: volume and mute only. The rest would start a call of ours,
+     * and take the screen from it. */
+    if ((P.app_call || P.app_mcast) && P.st == PH_IDLE && code != SK_VOLUP && code != SK_VOLDOWN && code != SK_MUTE)
+        return;
     switch (code) {
     case SK_SPEAKER: route_key(T48AC_ROUTE_SPEAKER); break;
     case SK_HEADSET: route_key(T48AC_ROUTE_HEADSET); break;
