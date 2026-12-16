@@ -44,6 +44,7 @@ instance() {
     case "$8" in
         g711) sed -i '/^module\t*\(opus\|libg722\).so/d' $d/config.in ;;
         g722) sed -i '/^module\t*opus.so/d' $d/config.in ;;
+        g726) sed -i '/^module\t*\(opus\|libg722\|g711\).so/d' $d/config.in ;;
     esac
     printf 'user=%s\npassword=%s\ndomain=127.0.0.1\ntransport=%s\nregister_seconds=60\n' \
         "${1%%-*}" "$5" "$4" > $d/sip
@@ -68,7 +69,7 @@ call() {
     ok=0
     python3 "$SIP/test/ctrl.py" "$6" "$7" $W && ok=1
     # and the call used the codec under test
-    case "$3" in opus) enc=opus ;; g722) enc=G722 ;; g711) enc=PCMU ;; esac
+    case "$3" in opus) enc=opus ;; g722) enc=G722 ;; g711) enc=PCMU ;; g726) enc=G726-32 ;; esac
     grep -q "Set audio encoder: $enc " $W/alice/log || { echo "  alice did not encode with $enc"; ok=0; }
     if [ $ok = 1 ]; then echo "PASS $1"; else echo "FAIL $1"; FAILS=$((FAILS + 1)); fi
     grep -h "codec\|audio: .*encode\|t48audio" $W/alice/log $W/bob/log | grep -iv debug | sort -u | sed 's/^/  log: /' | head -8
@@ -79,6 +80,7 @@ call() {
 call opus "$HOST_BARESIP" opus ausine,1000 aufile,$W/bob-heard.wav 440 1000
 call g711 "$HOST_BARESIP" g711 ausine,1000 aufile,$W/bob-heard.wav 440 1000
 call g722 "$HOST_BARESIP" g722 ausine,1000 aufile,$W/bob-heard.wav 440 1000
+call g726 "$HOST_BARESIP" g726 ausine,1000 aufile,$W/bob-heard.wav 440 1000
 call t48audio-null "$HOST_BARESIP" g722 t48audio,call t48audio,call none silence
 if command -v qemu-arm >/dev/null && [ -x "$ARM_BARESIP" ]; then
     call arm-under-qemu "$ARM_BARESIP" g722 ausine,1000 aufile,$W/bob-heard.wav 440 1000
