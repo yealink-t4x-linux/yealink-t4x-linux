@@ -142,6 +142,8 @@ Right on the idle screen, Settings, Do not disturb, or the Accounts page of the 
 
 An app with the `sip` permission may make a call from accounts of its own while it is in front ([app-protocol.md](app-protocol.md#calls)). It draws the call itself: the phone's call screen never shows and the calls list never has it. The phone only carries its sound: the loudspeaker with the Speaker lamp, or the handset while lifted. Volume and Mute work on it; the other phone keys do nothing until it ends. A call to the owner's accounts meanwhile is turned away busy and listed as missed. The call is hung up when the app leaves the front.
 
+An app with the `multicast` permission may listen to a multicast group, and send the microphone to it just after a press ([app-protocol.md](app-protocol.md#multicast)). The Mute lamp is lit while it does. A call pauses it.
+
 ## Call forwarding
 
 Issue [#77](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/77). Per account, in Settings, Accounts, the account, Call forwarding, or on the web setup page. Three kinds, each on or off with its own number, all off at first:

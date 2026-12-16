@@ -98,6 +98,8 @@ static struct {
     int drop_next_out;         /* baresip is about to follow a forward we gave up on: hang that call up */
     char ring_file[300];       /* and its custom sound */
     int muted;
+    int app_talk;              /* the app in front talks to its multicast group (appmc.c) */
+    int app_mcast;             /* the app in front is in a multicast group, not paused: its sound is on P.route */
     int keypad;                /* in a call: the tone keypad is showing */
     int xfer;                  /* in a call: typing a number to transfer to */
     char note[64];             /* a line for the call screen: "Transfer failed" */
@@ -188,7 +190,7 @@ static void update_lamps(void)
 {
     leds_set(LAMP_SPEAKER, P.route == T48AC_ROUTE_SPEAKER ? LAMP_ON : LAMP_OFF);
     leds_set(LAMP_HEADSET, P.route == T48AC_ROUTE_HEADSET ? LAMP_ON : LAMP_OFF);
-    leds_set(LAMP_MUTE, P.muted ? LAMP_ON : LAMP_OFF);
+    leds_set(LAMP_MUTE, P.muted || P.app_talk ? LAMP_ON : LAMP_OFF);   /* lit too while an app talks to a group */
     /* the lamp at the top right, as Yealink has it: fast for a call ringing, slow for voicemail, on for missed calls */
     leds_set(LAMP_MESSAGE, P.st == PH_INCOMING || P.o_st == O_WAITING ? LAMP_BLINK :
                            phone_messages() ? LAMP_SLOW : P.missed ? LAMP_ON : LAMP_OFF);
@@ -781,7 +783,7 @@ void phone_app_call_route(int r)
         if (!P.app_call) return;
         P.app_call = 0;
         if (P.muted) { P.muted = 0; audioc_mute(0); }
-        if (P.st == PH_IDLE) set_route(T48AC_ROUTE_NONE);
+        if (P.st == PH_IDLE) set_route(P.app_mcast ? app_call_route() : T48AC_ROUTE_NONE);
     } else {
         P.app_call = 1;
         if (r != P.route) set_route(r);
@@ -976,9 +978,32 @@ static void other_closed(void)
     P.consult = 0;
 }
 
+/* The app in front is in a multicast group (appmc.c), or no longer: heard where
+ * its call would be (app_call_route), unless a call has the sound: the owner's,
+ * or the app's own, which pause the group anyway */
+void phone_app_mcast(int on)
+{
+    if (P.app_mcast == !!on) return;
+    P.app_mcast = !!on;
+    if (P.st != PH_IDLE || P.app_call) return;
+    set_route(on ? app_call_route() : T48AC_ROUTE_NONE);
+    update_lamps();
+}
+
+/* The Mute lamp is lit while the app in front sends the microphone to its
+ * multicast group: the owner always sees that it listens */
+void phone_app_talk(int on)
+{
+    if (P.app_talk == !!on) return;
+    P.app_talk = !!on;
+    update_lamps();
+    changed();
+}
+
 void phone_sip_link(int up)
 {
     appsip_link(up);
+    appmc_link(up);
     if (!up) {
         for (int i = 0; i < MAX_ACCTS; i++) { A[i].reg = REG_NONE; A[i].msgs = 0; }
         if (P.st == PH_OUTGOING || P.st == PH_INCOMING || P.st == PH_INCALL) {
@@ -995,6 +1020,7 @@ void phone_sip_link(int up)
 
 void phone_sip_response(const char *token, int ok, const char *data)
 {
+    if (appmc_response(token, ok, data)) return;    /* the app's multicast group */
     if (appsip_response(token, ok, data)) return;   /* the app's accounts and requests */
     /* the Remembered keys page asks t48e2e for its list and this phone's fingerprint */
     if (!strcmp(token, "e2e_keys") || !strcmp(token, "e2e_identity") ||
@@ -1050,6 +1076,7 @@ void phone_sip_event(const char *type, const char *j, const char *e)
 
     /* an app's account ("app"), or its request's answer: never the phone's */
     if (appsip_event(type, j, e)) return;
+    if (appmc_event(type, j, e)) return;           /* t48mcast's: the app's multicast group */
     t48_json_str(t48_json_get(j, e, "param"), e, param, sizeof param);
     t48_json_str(t48_json_get(j, e, "accountaor"), e, aor, sizeof aor);
     int acct = acct_by_aor(aor);
@@ -1794,9 +1821,11 @@ void phone_hook(int off_hook)
 {
     P.hook_off = off_hook;
     logmsg("phone: handset %s", off_hook ? "lifted" : "down");
-    if (P.app_call && P.st == PH_IDLE) {
-        /* the app's call: lifted, it moves to the handset; put down, back to the loudspeaker */
-        appsip_route();
+    if ((P.app_call || P.app_mcast) && P.st == PH_IDLE) {
+        /* the app's call or its group: lifted, it moves to the handset; put down, back to the
+         * loudspeaker. The phone's own screen does not take over. */
+        if (P.app_call) appsip_route();
+        else { set_route(app_call_route()); update_lamps(); }
         return;
     }
     if (off_hook) {
@@ -1881,7 +1910,7 @@ void phone_tick(long long now)
     if (!P.settled && now >= P.started + SETTLE_MS) {
         P.settled = 1;
         /* sound left switched on by a shell that died, and no call to go with it, the phone's or an app's */
-        if (P.st == PH_IDLE && !P.app_call && P.route != T48AC_ROUTE_NONE) { set_route(T48AC_ROUTE_NONE); update_lamps(); }
+        if (P.st == PH_IDLE && !P.app_call && !P.app_mcast && P.route != T48AC_ROUTE_NONE) { set_route(T48AC_ROUTE_NONE); update_lamps(); }
     }
     if (P.st == PH_INCALL) {
         long long s = (now - P.c.t_established) / 1000;

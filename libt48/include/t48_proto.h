@@ -32,7 +32,9 @@
  * 11 added the app's own SIP accounts (ACCOUNT, ACCOUNT_STATE), the NOTIFYs
  * sent to them (SIP_NOTIFY), requests sent from them (SIP_REQUEST,
  * SIP_RESPONSE) and calls made from them (DIAL, HANGUP, DTMF, CALL_STATE),
- * for an app with the "sip" permission. */
+ * for an app with the "sip" permission; and push to talk over multicast
+ * (MCAST_JOIN, MCAST_LEAVE, MCAST_TALK, MCAST_STATE), for an app with the
+ * "multicast" permission. */
 #define T48_API_LEVEL 11
 #define T48_API_MODULES 9   /* the level a module needs ("module_of" in its manifest): older shells refuse it */
 
@@ -73,6 +75,7 @@ struct t48_msg_hdr {
 #define T48_MSG_SIP_NOTIFY 16     /* level 11: struct t48_msg_sip_notify, then the body: a NOTIFY to one of them */
 #define T48_MSG_SIP_RESPONSE 17   /* level 11: struct t48_msg_sip_response: the answer to a SIP_REQUEST */
 #define T48_MSG_CALL_STATE 18     /* level 11: struct t48_msg_call_state: the app's own call changed */
+#define T48_MSG_MCAST_STATE 19    /* level 11: struct t48_msg_mcast_state: its multicast group changed */
 
 /* app to shell */
 #define T48_MSG_READY 0x81   /* struct t48_msg_ready; the answer to START */
@@ -94,6 +97,9 @@ struct t48_msg_hdr {
 #define T48_MSG_DIAL 0x90          /* level 11: struct t48_msg_dial: call out from my account */
 #define T48_MSG_HANGUP 0x91        /* level 11: no payload: end my call */
 #define T48_MSG_DTMF 0x92          /* level 11: struct t48_msg_dtmf: send a tone in my call */
+#define T48_MSG_MCAST_JOIN 0x93    /* level 11: struct t48_msg_mcast_join: listen to this multicast group */
+#define T48_MSG_MCAST_LEAVE 0x94   /* level 11: no payload: leave it */
+#define T48_MSG_MCAST_TALK 0x95    /* level 11: struct t48_msg_mcast_talk: send the microphone to it, or stop */
 
 #define T48_FORMAT_XRGB8888 0  /* one 32-bit word per pixel, 0x00RRGGBB */
 
@@ -564,6 +570,43 @@ struct t48_msg_call_state {
     uint16_t code;         /* IDLE: the status it ended with, 0 if none or not made */
     char peer[128];        /* who: the URI dialled, then the far end's */
     char reason[64];       /* IDLE: why it ended or was not made */
+};
+
+/* Push to talk over multicast (level 11, the "multicast" permission): RTP to
+ * and from an IPv4 multicast group, no SIP. One group at a time, half
+ * duplex. MCAST_JOIN listens to it: what comes in is played on the
+ * loudspeaker. MCAST_TALK 1 sends the microphone to it instead, and is taken
+ * only just after the owner pressed a key or touched the screen in the app:
+ * a press starts talking, it need not be held. The Mute lamp is lit while
+ * the app talks. MCAST_STATE follows each change, and says why when one was
+ * refused. A call pauses it all, and it carries on after; the app leaving
+ * the front stops talking and leaves the group, and coming back joins it
+ * again. Groups 224.0.0.0 to 224.0.0.255, the local network's own, are
+ * refused. */
+#define T48_MCAST_OFF 0          /* in no group */
+#define T48_MCAST_LISTENING 1
+#define T48_MCAST_TALKING 2
+#define T48_MCAST_PAUSED 3       /* a call, or the app off the screen */
+
+struct t48_msg_mcast_join {
+    char group[24];        /* "239.1.2.3:5004" */
+    char codec[32];        /* baresip's name at 8 or 16 kHz, mono: "PCMU", "G722", "G726-32" */
+    uint8_t pt;            /* its RTP payload type; 255: the codec's own fixed one */
+    uint8_t pad[3];
+};
+
+struct t48_msg_mcast_talk {
+    uint8_t on;
+    uint8_t pad[3];
+};
+
+struct t48_msg_mcast_state {
+    uint8_t state;         /* T48_MCAST_* */
+    uint8_t receiving;     /* 1: a stream is coming in */
+    uint16_t pad;
+    char group[24];        /* "" when OFF */
+    char from[48];         /* receiving: who sends it, "192.0.2.7:5004" */
+    char reason[64];       /* why the last request was refused; "" if it was not */
 };
 
 struct t48_msg_rect {

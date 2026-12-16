@@ -29,9 +29,12 @@ SOCKET.cmd is done and the file removed:
     appnotify AOR EVENT TYPE BODY...
                               a NOTIFY to an app's account, as t48sipmsg passes it on
     appcall AOR               a call to an app's account
+    mcrx FROM | mcrx          t48mcast: a stream starts coming in from FROM, or stops
+    mcpause | mcresume        t48mcast: paused for a call, or carrying on after
 An app's accounts (t48sipmsg's sipacct_add, sipacct_del, sipacct_clear) register at once, but one
 whose line has auth_pass=wrong fails with 401; each line is written to SOCKET.accounts, and each
-sipreq to SOCKET.requests, which answers it 202 Accepted.
+sipreq to SOCKET.requests, which answers it 202 Accepted. mcjoin, mcleave and mctalk are answered
+as t48mcast does, with its events; mctalk on is refused when no group is joined.
 The command e2e_confirm CALL-ID is answered as t48e2e does: verified,confirmed. So are
 e2e_keys, e2e_identity and e2e_forget, from what identity, key and keysreset have set."""
 import json
@@ -58,6 +61,7 @@ serial = 0
 keys = []       # [contact, fingerprint's first 16 hex digits, when or "-"], oldest first
 identity = ""   # this phone's identity fingerprint, or none yet
 apps = {}       # an app's account: AOR -> the app's id
+group = None    # t48mcast's group, when joined
 
 
 def send(c, **kw):
@@ -155,6 +159,11 @@ while True:
                     call = new_call("incoming", "2001")
                     call.update(accountaor=words[1], app=apps.get(words[1], "?"))
                     send(c, type="CALL_INCOMING", **call)
+                elif words and words[0] == "mcrx":
+                    detail = f"start,1234abcd,{words[1]}" if len(words) > 1 else "stop"
+                    send(c, event=True, type="MODULE", param=f"t48mcast,rx,{detail}")
+                elif words and words[0] in ("mcpause", "mcresume"):
+                    send(c, event=True, type="MODULE", param=f"t48mcast,{words[0][2:]}d,")
                 elif words and words[0] == "transfer":
                     old = list(calls)
                     call = new_call("outgoing", words[1])
@@ -219,6 +228,26 @@ while True:
                         send(c, **e)
                     print(f"fakesip: {what} {arg.split(';')[0] if what == 'sipacct_add' else arg.split(chr(10))[0]}",
                           file=sys.stderr, flush=True)
+                    continue
+                if what in ("mcjoin", "mcleave", "mctalk"):
+                    ok, data, after = True, "", []
+                    if what == "mcjoin":
+                        if group:
+                            after.append(f"left,{group}")
+                        group = arg.split(" ")[0]
+                        after.append(f"joined,{group}")
+                    elif what == "mcleave":
+                        if group:
+                            after.append(f"left,{group}")
+                        group = None
+                    elif arg == "on" and not group:
+                        ok, data = False, "not listening to a group"
+                    else:
+                        after.append(f"talk,{arg}")
+                    send(c, response=True, ok=ok, token=msg.get("token", ""), data=data)
+                    for e in after:
+                        send(c, event=True, type="MODULE", param=f"t48mcast,{e}")
+                    print(f"fakesip: {what} {arg}", file=sys.stderr, flush=True)
                     continue
                 if what in ("e2e_keys", "e2e_identity", "e2e_forget"):
                     ok, data = True, ""

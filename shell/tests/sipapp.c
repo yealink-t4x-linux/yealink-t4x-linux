@@ -10,8 +10,11 @@
  * of its own, from the same account, whose answer it logs too. 1 removes
  * hs2, 2 adds it again with a password its server refuses, 3 sends a request
  * from an account it has not got. 4 calls 800 from hs1, 5 sends the tone D
- * in that call, 6 hangs it up; it logs each change to the call. X closes
- * it. */
+ * in that call, 6 hangs it up; it logs each change to the call. With the
+ * "multicast" permission too: 7 joins 239.1.2.3:5004, G.726-32 as payload
+ * type 115, 8 starts and stops talking, 9 leaves, 0 joins 224.0.0.5:5004
+ * (refused), and * asks to talk a second and a half later, with no key
+ * pressed; it logs each change to the group. X closes it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +23,7 @@
 static const char *me = "sipapp";
 static const char *const states[] = {"off", "registering", "registered", "failed", "refused"};
 static const char *const calls[] = {"idle", "calling", "ringing", "up"};
+static const char *const groups[] = {"off", "listening", "talking", "paused"};
 
 static void draw(void)
 {
@@ -45,6 +49,7 @@ static void headset(int slot, const char *user, const char *password)
 int main(void)
 {
     t48_event ev;
+    long long talk_at = 0;   /* ms: when * asks to talk */
 
     if (t48_app_init() < 0) return 1;
     if (getenv(T48_ENV_APP_ID)) me = getenv(T48_ENV_APP_ID);
@@ -53,7 +58,13 @@ int main(void)
     headset(1, "hs2", "Secret-two");
     headset(2, "bad;user", "x");
     draw();
-    while (t48_poll(&ev, -1) >= 0) {
+    for (;;) {
+        long long now = t48_now_ms();
+        if (talk_at && now >= talk_at) {
+            talk_at = 0;
+            t48_mcast_talk(1);
+        }
+        if (t48_poll(&ev, talk_at ? (int)(talk_at - now) : -1) < 0) break;
         if (ev.type == T48_EV_QUIT) break;
         if (ev.type == T48_EV_PAUSE) t48_paused();
         if (ev.type == T48_EV_RESUME || ev.type == T48_EV_THEME) draw();
@@ -75,6 +86,9 @@ int main(void)
         if (ev.type == T48_EV_APPCALL)
             fprintf(stderr, "%s: call %s from %d, %s, %d %s\n", me, calls[ev.state % 4], ev.id, t48_appcall_peer(),
                     t48_appcall_code(), t48_appcall_reason());
+        if (ev.type == T48_EV_MCAST)
+            fprintf(stderr, "%s: multicast %s%s%s%s%s\n", me, groups[ev.state % 4], ev.id ? ", receiving from " : "",
+                    ev.id ? t48_mcast_from() : "", t48_mcast_reason()[0] ? " because " : "", t48_mcast_reason());
         if (ev.type == T48_EV_SIP_RESPONSE)
             fprintf(stderr, "%s: answer to %d: %d %s\n", me, ev.id, ev.state, t48_sip_reason(&ev));
         if (ev.type != T48_EV_KEY || !ev.state) continue;
@@ -84,6 +98,11 @@ int main(void)
         if (ev.key == '4') t48_dial(0, "800");
         if (ev.key == '5') t48_dtmf('D');
         if (ev.key == '6') t48_hangup();
+        if (ev.key == '7') t48_mcast_join("239.1.2.3:5004", "G726-32", 115);
+        if (ev.key == '8') t48_mcast_talk(t48_mcast_state() != T48_MCAST_TALKING);
+        if (ev.key == '9') t48_mcast_leave();
+        if (ev.key == '0') t48_mcast_join("224.0.0.5:5004", "PCMU", -1);
+        if (ev.key == '*') talk_at = t48_now_ms() + 1500;
         if (ev.key == '3') fprintf(stderr, "%s: sent from nowhere, token %d\n", me, t48_sip_request(5, "MESSAGE", "sip:server@pbx.example.org", NULL, "hi"));
     }
     return 0;

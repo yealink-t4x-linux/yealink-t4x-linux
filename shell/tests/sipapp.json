@@ -7,5 +7,5 @@
   "screen": "any",
   "exec": "sipapp",
   "category": "Tools",
-  "permissions": ["sip"]
+  "permissions": ["sip", "multicast"]
 }
