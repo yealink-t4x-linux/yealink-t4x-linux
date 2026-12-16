@@ -906,7 +906,8 @@ void app_readable(void)
             if (h.type == T48_MSG_DIAL && h.len >= sizeof(struct t48_msg_dial)) {
                 struct t48_msg_dial d;
                 memcpy(&d, p, sizeof d);
-                if (sip_ok()) appsip_dial(&d);
+                if (h.len < sizeof d + (size_t)d.headers_len) { misbehaved("Protocol error"); return; }
+                if (sip_ok()) appsip_dial(&d, (const char *)p + sizeof d);
                 else {
                     struct t48_msg_call_state st = {T48_APPCALL_IDLE, d.slot, 0, "", "Not permitted"};
                     send_msg(T48_MSG_CALL_STATE, &st, sizeof st);

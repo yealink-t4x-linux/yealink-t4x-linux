@@ -94,7 +94,7 @@ struct t48_msg_hdr {
 #define T48_MSG_VOLUME 0x8d        /* level 10: struct t48_msg_volume: play my sound at this volume */
 #define T48_MSG_ACCOUNT 0x8e       /* level 11: struct t48_msg_account: register one of my accounts, or remove it */
 #define T48_MSG_SIP_REQUEST 0x8f   /* level 11: struct t48_msg_sip_request, then headers and body: send it from my account */
-#define T48_MSG_DIAL 0x90          /* level 11: struct t48_msg_dial: call out from my account */
+#define T48_MSG_DIAL 0x90          /* level 11: struct t48_msg_dial, then headers: call out from my account */
 #define T48_MSG_HANGUP 0x91        /* level 11: no payload: end my call */
 #define T48_MSG_DTMF 0x92          /* level 11: struct t48_msg_dtmf: send a tone in my call */
 #define T48_MSG_MCAST_JOIN 0x93    /* level 11: struct t48_msg_mcast_join: listen to this multicast group */
@@ -458,7 +458,10 @@ struct t48_msg_volume {
  * app. ACCOUNT with on 1 registers one, or registers it again with new
  * details; with on 0 it is removed. ACCOUNT_STATE follows each change, and
  * says why when the account was refused. Text fields are zero-terminated;
- * none may hold ; < > " or spaces, as baresip's accounts have no quoting.
+ * none may hold ; < > " or spaces, as baresip's accounts have no quoting,
+ * but contact_params, which has semicolons between its parameters and
+ * otherwise only letters, digits and - _ . ! ~ * ' % =. Some servers read
+ * the parameters of the contact an account registers ("line=1").
  *
  * A NOTIFY that comes to one of them outside a call, from its server (a
  * server telling its terminals something without a subscription), is
@@ -492,6 +495,8 @@ struct t48_msg_account {
     char proxy[128];       /* an outbound proxy: host, host:port, or a sip: or sips: URI; "": none */
     char codecs[64];       /* the codecs it offers, by baresip's names, commas between
                             * ("G726-32/8000/1,PCMU/8000/1"); "": the phone's */
+    char contact_params[64]; /* parameters in the Contact URI of its REGISTERs, semicolons
+                              * between ("line=1;x=y"); "": none */
 };
 
 #define T48_ACCOUNT_OFF 0          /* removed, or not yet asked for */
@@ -542,12 +547,17 @@ struct t48_msg_sip_response {
  * call goes: calling, ringing, up, and idle when it ends, with the far end's
  * status and reason, or with code 0 and why it was not made ("Not in front",
  * "Busy" while the owner is on a call, "No such account"). HANGUP ends it;
- * DTMF sends a tone, 0-9 * # and A-D, as an RFC 2833 event. The call is
+ * DTMF sends a tone, 0-9 * # and A-D, as an RFC 2833 event. DIAL may carry
+ * header lines of the app's for the INVITE ("Name: value", each ending CRLF,
+ * up to T48_DIAL_HEADERS_MAX bytes and 8 lines); not those the phone writes
+ * itself (Via, From, To, Call-ID, CSeq, Contact, Content-*, Allow, Supported,
+ * Require, Route and the like), or the call is not made. The call is
  * heard on the loudspeaker; the handset lifted moves it there and put down
  * moves it back; an app with the phone keys (override-phone) chooses with
  * ROUTE. The app leaving the front (Home, an owner's call it does not show)
  * or ending hangs it up. While it is up, the owner's calls are turned away
  * busy. */
+#define T48_DIAL_HEADERS_MAX 512
 #define T48_APPCALL_IDLE 0       /* no call: it ended, or was never made */
 #define T48_APPCALL_CALLING 1    /* asked for, the far end not yet ringing */
 #define T48_APPCALL_RINGING 2    /* the far end is ringing */
@@ -555,8 +565,10 @@ struct t48_msg_sip_response {
 
 struct t48_msg_dial {
     uint8_t slot;          /* the account it goes out from */
-    uint8_t pad[3];
+    uint8_t pad;
+    uint16_t headers_len;  /* bytes of header lines after this struct, for its INVITE; 0: none */
     char uri[128];         /* a number at the account's server, or "sip:user@host" */
+    /* char headers[headers_len] */
 };
 
 struct t48_msg_dtmf {

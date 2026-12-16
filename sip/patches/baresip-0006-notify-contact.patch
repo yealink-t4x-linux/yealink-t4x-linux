@@ -1,0 +1,67 @@
+A Contact in a NOTIFY sent with sip_req_send.
+
+RFC 6665 requires one in every NOTIFY, and some servers refuse a NOTIFY
+without it (400 Missing Contact header). sip_req_send sends none; for a
+NOTIFY it now writes the account's Contact from the local address the
+request goes out from, as a call's INVITE has it. Other methods are as
+before. For apps' requests (t48sipmsg's sipreq), docs/sip.md.
+
+SPDX-License-Identifier: BSD-3-Clause
+
+--- a/src/sipreq.c
++++ b/src/sipreq.c
+@@ -16,6 +16,7 @@
+ 	struct sip_request *req;
+ 	char *method;
+ 	char *fmt;
++	char *cuser;                 /**< Contact user, for a NOTIFY's Contact */
+ 	sip_resp_h *resph;
+ 	void *arg;
+ };
+@@ -33,6 +34,7 @@
+ 	mem_deref(sr->dlg);
+ 	mem_deref(sr->method);
+ 	mem_deref(sr->fmt);
++	mem_deref(sr->cuser);
+ }
+ 
+ 
+@@ -90,11 +92,27 @@
+ }
+ 
+ 
++/* A NOTIFY must have a Contact (RFC 6665): the local address it goes from,
++ * known only now */
++static int send_handler(enum sip_transp tp, struct sa *src,
++			const struct sa *dst, struct mbuf *mb,
++			struct mbuf **contp, void *arg)
++{
++	struct sip_req *sr = arg;
++	struct sip_contact contact;
++	(void)dst;
++	(void)contp;
++
++	sip_contact_set(&contact, sr->cuser, src, tp);
++	return mbuf_printf(mb, "%H", sip_contact_print, &contact);
++}
++
++
+ static int request(struct sip_req *sr)
+ {
+ 	return sip_drequestf(&sr->req, uag_sip(), true, sr->method, sr->dlg,
+-			     0, sr->auth, NULL, resp_handler,
+-			     sr, sr->fmt ? "%s" : NULL, sr->fmt);
++			     0, sr->auth, sr->cuser ? send_handler : NULL,
++			     resp_handler, sr, sr->fmt ? "%s" : NULL, sr->fmt);
+ }
+ 
+ 
+@@ -131,6 +149,8 @@
+ 	sr->arg   = arg;
+ 
+ 	err = str_dup(&sr->method, method);
++	if (!str_casecmp(method, "NOTIFY"))
++		err |= str_dup(&sr->cuser, ua_cuser(ua));
+ 
+ 	if (fmt) {
+ 		va_list ap;
