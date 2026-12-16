@@ -326,6 +326,43 @@ static void appcall_msg(const unsigned char *p, t48_event *ev)
     ev->id = appcall.slot;
 }
 
+/* its multicast group, as the last MCAST_STATE said */
+static struct t48_msg_mcast_state mcast;
+
+void t48_mcast_join(const char *group, const char *codec, int pt)
+{
+    struct t48_msg_mcast_join j;
+    if (shell_api < 11 || !group || !codec || strlen(group) >= sizeof j.group || strlen(codec) >= sizeof j.codec) return;
+    memset(&j, 0, sizeof j);
+    copy(j.group, sizeof j.group, group);
+    copy(j.codec, sizeof j.codec, codec);
+    j.pt = pt < 0 || pt > 127 ? 255 : (uint8_t)pt;
+    send_msg(T48_MSG_MCAST_JOIN, &j, sizeof j);
+}
+
+void t48_mcast_leave(void) { if (shell_api >= 11) send_msg(T48_MSG_MCAST_LEAVE, NULL, 0); }
+
+void t48_mcast_talk(int on)
+{
+    struct t48_msg_mcast_talk t = {(uint8_t)!!on, {0}};
+    if (shell_api >= 11) send_msg(T48_MSG_MCAST_TALK, &t, sizeof t);
+}
+
+int t48_mcast_state(void) { return mcast.state; }
+int t48_mcast_receiving(void) { return mcast.receiving; }
+const char *t48_mcast_from(void) { return mcast.from; }
+const char *t48_mcast_reason(void) { return mcast.reason; }
+
+static void mcast_msg(const unsigned char *p, t48_event *ev)
+{
+    memcpy(&mcast, p, sizeof mcast);
+    mcast.group[sizeof mcast.group - 1] = mcast.from[sizeof mcast.from - 1] = mcast.reason[sizeof mcast.reason - 1] = 0;
+    memset(ev, 0, sizeof *ev);
+    ev->type = T48_EV_MCAST;
+    ev->state = mcast.state;
+    ev->id = mcast.receiving;
+}
+
 /* 0 for a slot we have not got: not reported */
 static int account_msg(const unsigned char *p, t48_event *ev)
 {
@@ -614,6 +651,7 @@ static int rx_event(t48_event *ev)
         if (type == T48_MSG_SIP_NOTIFY && len >= sizeof(struct t48_msg_sip_notify)) { if (notify_msg(p, len, ev)) return 1; continue; }
         if (type == T48_MSG_SIP_RESPONSE && len >= sizeof(struct t48_msg_sip_response)) { response_msg(p, ev); return 1; }
         if (type == T48_MSG_CALL_STATE && len >= sizeof(struct t48_msg_call_state)) { appcall_msg(p, ev); return 1; }
+        if (type == T48_MSG_MCAST_STATE && len >= sizeof(struct t48_msg_mcast_state)) { mcast_msg(p, ev); return 1; }
         if (type == T48_MSG_PORT_OPENED && len >= sizeof(struct t48_msg_port_opened)) {
             /* not asked for, or after its asker gave up: the port is not wanted */
             struct t48_msg_port_opened o;

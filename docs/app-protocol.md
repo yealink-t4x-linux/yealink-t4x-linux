@@ -65,6 +65,7 @@ Shell to app:
 | 16 | SIP_NOTIFY | level 11: `u8 slot, u8 0, u16 body_len, char event[64], char content_type[64]`, then the body. A NOTIFY came to one of them |
 | 17 | SIP_RESPONSE | level 11: `u32 token, u16 code, u16 0, char reason[64]`. The final answer to SIP_REQUEST; code 0: not sent, and why |
 | 18 | CALL_STATE | level 11: `u8 state, u8 slot, u16 code, char peer[128], char reason[64]`. The app's own [call](#calls) changed: 0 idle, 1 calling, 2 ringing, 3 up |
+| 19 | MCAST_STATE | level 11: `u8 state, u8 receiving, u16 0, char group[24], char from[48], char reason[64]`. Its [multicast group](#multicast) changed: 0 off, 1 listening, 2 talking, 3 paused |
 
 App to shell:
 
@@ -88,6 +89,9 @@ App to shell:
 | 0x90 | DIAL | level 11: `u8 slot, u8 0 x 3, char uri[128]`. [Call](#calls) a number at that account's server, or a `sip:` URI, from it |
 | 0x91 | HANGUP | level 11: none. End my call |
 | 0x92 | DTMF | level 11: `u8 key, u8 0 x 3`. Send a tone in my call: `0`-`9`, `*`, `#`, `A`-`D` |
+| 0x93 | MCAST_JOIN | level 11: `char group[24], char codec[32], u8 pt, u8 0 x 3`. Listen to a [multicast group](#multicast) |
+| 0x94 | MCAST_LEAVE | level 11: none. Leave it |
+| 0x95 | MCAST_TALK | level 11: `u8 on, u8 0 x 3`. Send my microphone to it (1), or stop (0) |
 
 Key codes: digits, `*` and `#` are their ASCII characters; up 0x100, down 0x101, left 0x102, right 0x103, OK 0x104, back 0x105. Level 3: the four soft keys of a phone that has them, left to right, 0x110 to 0x113.
 
@@ -274,6 +278,18 @@ The same permission lets the app make one call at a time from its accounts, and 
 
 With libt48: `t48_dial()`, `t48_hangup()`, `t48_dtmf()`, and `T48_EV_APPCALL` with the state; `t48_appcall_peer()`, `t48_appcall_code()` and `t48_appcall_reason()` say the rest.
 
+## Multicast
+
+Level 11, for an app whose manifest has the `multicast` permission and that answered READY with 11 or more. Push to talk over an IPv4 multicast group, as paging and intercom systems do, with no SIP: one group at a time, half duplex. baresip does the audio (t48mcast, [sip.md](sip.md#multicast-audio)).
+
+- **MCAST_JOIN** listens to `group`, `ADDR:PORT` (`239.1.2.3:5004`), in `codec`, baresip's name for one at 8 or 16 kHz mono (`PCMU`, `G722`, `G726-32`), with RTP payload type `pt`, or 255 for the codec's own fixed one. What comes in is heard on the loudspeaker. A group already joined is left first. Groups 224.0.0.0 to 224.0.0.255, the local network's own, are refused.
+- **Talking only on a press.** MCAST_TALK 1 sends the microphone to the group instead, and is taken only within a second of the owner pressing a key or touching the screen in the app: a press starts it, and it need not be held. MCAST_TALK 0 stops. The Mute lamp is lit while the app talks.
+- **Only in front.** Leaving the front (Home, a call) stops talking and leaves the group; coming back joins it again. The app ending leaves it.
+- **A call pauses it**, the owner's or the app's own: MCAST_STATE 3 until the call ends, then 1 again. Talking does not start again by itself.
+- **MCAST_STATE** follows each change: 0 off, 1 listening, 2 talking, 3 paused (a call, or off the screen). `receiving` is 1 while a stream comes in, and `from` says who sends it. `reason` says why the last request was refused, the state staying as it was: `Bad group`, `Bad codec`, `Bad payload type`, `Not listening`, `In a call`, `Not in front`, `No key pressed`, `No service`, `Not permitted`; and when baresip cannot do it, `Cannot join` (the group is then off), `No microphone`, `No sound`.
+
+With libt48: `t48_mcast_join()`, `t48_mcast_leave()`, `t48_mcast_talk()`, and `T48_EV_MCAST` with the state, and `id` 1 while a stream comes in; `t48_mcast_from()` and `t48_mcast_reason()` say the rest. [`shell/tests/sipapp.c`](../shell/tests/sipapp.c) joins a group and talks to it.
+
 ## The theme
 
 The owner picks one of three themes (Settings, Screen, Theme, or the web setup page: [design](design/README.md)). The shell tells each app which in a THEME message before START, and again at once when it changes; an app that is frozen finds the message waiting ahead of RESUME. An app that takes its colours from it looks like the rest of the phone. With libt48 that is `t48_theme_now()`, the event `T48_EV_THEME` (draw everything again), and nothing else: the fonts, the keyboard and the `t48_ui_*` parts follow by themselves.
@@ -378,7 +394,7 @@ An installed app is a folder holding `manifest.json`, the program and an icon. T
 - `name`, `version` and `description` are shown to the owner; `t48-pack` (in the SDK) needs `name` and `version`, and copies `description` into the feed.
 - `category`: one of `General`, `Games`, `Radio`, `Tools`, `Media`, as written. The app manager groups apps by it ([apps.md](apps.md)); without one the app is General. `t48-pack` refuses any other value and copies it into the feed. Older firmware ignores it.
 - `icon` is a binary PPM (P6) up to 96 x 96 for now; without one the launcher shows the name's first letter. PNG will follow when libt48 can read it.
-- `permissions` is shown to the owner by the app manager ([apps.md](apps.md)). `audio-out` is enforced: without it the app is given no [sound](#sound). `lamps` is enforced: without it the app cannot set a [lamp](#lamps). `audio-in` is enforced: without it the app is given no [microphone](#microphone). `override-phone` is enforced: without it the app gets no [phone keys](#phone-keys). `serial` is enforced: without it the app is told of no [serial port](#serial-ports) and given none. `sip` is enforced: without it the app has no [accounts](#sip-accounts) of its own and makes no [calls](#calls). `network` is not enforced yet.
+- `permissions` is shown to the owner by the app manager ([apps.md](apps.md)). `audio-out` is enforced: without it the app is given no [sound](#sound). `lamps` is enforced: without it the app cannot set a [lamp](#lamps). `audio-in` is enforced: without it the app is given no [microphone](#microphone). `override-phone` is enforced: without it the app gets no [phone keys](#phone-keys). `serial` is enforced: without it the app is told of no [serial port](#serial-ports) and given none. `sip` is enforced: without it the app has no [accounts](#sip-accounts) of its own and makes no [calls](#calls). `multicast` is enforced: without it the app joins no [multicast group](#multicast). `network` is not enforced yet.
 - `module_of` (level 9): the id of the app this package is a [module](#modules) of. Such a package needs `api` 9 or more and is never an app itself.
 - `settings`: each has a `key`, a `label`, a `type` (`text`, `number`, `bool` or `password`) and a `default`, and reaches the app as a SETTING message. The value is the manifest's default unless the owner has changed it in Settings, App settings ([settings.md](settings.md#an-apps-settings)), which keeps it in `/data/config/apps/<id>.conf`. Up to 16; the rest are ignored. Two more words are optional, and older firmware ignores them, showing the settings in one list with the label alone:
   - `group`: the heading a setting is shown under, up to 47 characters. A heading goes where the group changes from the setting before, so keep a group's settings together; a setting with none has no heading. Labels can then be short: `"Name"` under `"Camera 1"`, not `"Camera 1 name"`. The phone's keyboard shows the two together, `Camera 1: Name`.

@@ -98,6 +98,62 @@ key ok
 waitframe 3000
 expect app
 waitlog sipapp: call idle from 0, sip:800@pbx.example.org, 0 Not in front
+# multicast: heard at once, talking only just after a press, the Mute lamp lit while it talks
+key 7
+waitlog sip: > mcjoin 239.1.2.3:5004 G726-32 115
+waitlog sipapp: multicast listening
+key 8
+waitlog sip: > mctalk on
+waitlog sipapp: multicast talking
+expectstate lamp.mute on
+key 8
+waitlog sip: > mctalk off
+waitlog sipapp: multicast listening
+expectstate lamp.mute off
+# with no key pressed just before, refused
+key star
+waitlog app sipapp: talk refused: No key pressed
+waitlog sipapp: multicast listening because No key pressed
+run sh -c "test $(grep -c 'sip: > mctalk on' sim.log) = 1"
+# a stream coming in, and who sends it
+run sh -c "echo mcrx 192.0.2.7:5004 > simdata/sip.sock.cmd"
+waitlog sipapp: multicast listening, receiving from 192.0.2.7:5004
+run sh -c "echo mcrx > simdata/sip.sock.cmd"
+waitlog sipapp: multicast listening
+# a call pauses it, talking included, and it carries on after
+key 8
+waitlog sipapp: multicast talking
+run sh -c "echo mcpause > simdata/sip.sock.cmd"
+waitlog sipapp: multicast paused
+expectstate lamp.mute off
+key 8
+waitlog sipapp: multicast paused because In a call
+run sh -c "echo mcresume > simdata/sip.sock.cmd"
+waitlog sipapp: multicast listening
+# the local network's own groups are refused; the group it is in carries on
+key 0
+waitlog app sipapp: multicast 224.0.0.5:5004 refused: Bad group
+waitlog sipapp: multicast listening because Bad group
+# Home stops talking and leaves the group; back in front, it is joined again
+key 8
+waitlog sipapp: multicast talking
+key x 1000
+waitlog app sipapp: multicast left while it is off the screen
+waitlog sip: > mctalk off
+waitlog sip: > mcleave
+waitscreen launcher 2000
+expectstate lamp.mute off
+key ok
+waitframe 3000
+expect app
+waitlog sip: > mcjoin 239.1.2.3:5004 G726-32 115
+waitlog sipapp: multicast listening
+# left
+key 9
+waitlog sip: > mcleave
+waitlog sipapp: multicast off
+key 7
+waitlog sipapp: multicast listening
 # hs2 again with a password its server refuses: the app is told, the owner's account is not touched
 key 2
 waitlog sip: > sipacct_del sip:hs2@pbx.example.org
@@ -110,6 +166,7 @@ waitlog sipapp: account 1 off
 # closed: its accounts go with it
 key x
 waitlog sip: > sipacct_clear sipapp
+waitlog sip: > mcleave
 waitscreen launcher 2000
 expectstate reg ok
 # the same app without the permission: refused, and told so
@@ -121,6 +178,9 @@ expectstate appid nosipapp
 waitlog app nosipapp asked for a SIP account without the sip permission: refused
 waitlog nosipapp: account 0 refused because Not permitted
 run sh -c "! grep -q 'sip: > sipacct_add nosipapp' sim.log"
+key 7
+waitlog app nosipapp asked for multicast without the multicast permission: refused
+waitlog nosipapp: multicast off because Not permitted
 key x
 waitscreen launcher 2000
 quit

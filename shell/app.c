@@ -18,7 +18,9 @@
  * shell (ports.c), over its socket.
  *
  * SIP accounts (level 11): an app with the "sip" permission has
- * SIP accounts of its own, kept by appsip.c, which go when it does. */
+ * SIP accounts of its own, kept by appsip.c, which go when it does.
+ * Multicast (level 11): an app with the "multicast" permission listens and
+ * talks to a multicast group, kept by appmc.c. */
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -72,6 +74,8 @@ static struct {
     int volume;               /* level 10: its own volume (VOLUME), -1: it has not sent one, and the owner's Apps volume applies */
     int serial;               /* 1: it may have serial ports (level 8, the "serial" permission); 2: it asked without, and the log says so */
     int sip;                  /* 1: it may have SIP accounts (level 11, the "sip" permission); 2: it asked without, and the log says so */
+    int mcast;                /* 1: it may use multicast (level 11, the "multicast" permission); 2: it asked without, and the log says so */
+    long long pressed;        /* ms: when the owner last pressed a key or touched it while in front */
     long long ports_next;     /* ms: the next look for serial ports; 0: not looking (no permission, or below level 8) */
     uint32_t *flip_map;       /* the flip buffers, where the shell copies them; NULL: the screen shows them itself */
     int flip_count;
@@ -239,6 +243,7 @@ static void route_sync(void)
     /* the app's own call (level 11) goes when it leaves the front, and follows the route */
     if (app.state != APP_RUNNING && appsip_in_call()) appsip_hangup("Not in front");
     else appsip_route();
+    appmc_front(app.state == APP_RUNNING);   /* its multicast group is left while it is off the screen */
     int want = !app_phone_keys() ? T48AC_ROUTE_NONE
              : app.route == T48_ROUTE_HANDSET ? T48AC_ROUTE_HANDSET
              : app.route == T48_ROUTE_HEADSET ? T48AC_ROUTE_HEADSET : T48AC_ROUTE_NONE;
@@ -439,6 +444,20 @@ static int sip_ok(void)
     return 0;
 }
 
+/* May the app use multicast? With the permission, and only one that knows level 11. */
+static int mcast_ok(void)
+{
+    if (app.mcast == 1 && app.api >= 11) return 1;
+    if (app.mcast == 0) logmsg("app %s asked for multicast without the multicast permission: refused", app.id);
+    if (app.mcast != 1) app.mcast = 2;
+    return 0;
+}
+
+int app_pressed_within(int ms)
+{
+    return app.state == APP_RUNNING && app.pressed && t48_now_ms() - app.pressed <= ms;
+}
+
 /* ---------- flipping ---------- */
 
 int app_flip(void) { return app.state == APP_NONE ? -1 : app.flip_now; }
@@ -614,6 +633,8 @@ int app_launch(const struct manifest *m)
     app.mic_told = -1;
     app.serial = manifest_may(m, "serial");
     app.sip = manifest_may(m, "sip");
+    app.mcast = manifest_may(m, "multicast");
+    app.pressed = 0;
     ports_untell();
     app.state = APP_STARTING;
     app.pid = pid;
@@ -721,6 +742,7 @@ void app_kill_now(void)
 void app_key(int code, int down)
 {
     if (app.state != APP_RUNNING) return;
+    if (down) app.pressed = t48_now_ms();
     if (app.api >= 3) {
         struct t48_msg_key3 k = {(uint16_t)code, (uint8_t)down, {0}, (uint64_t)shell_input_us};
         send_msg(T48_MSG_KEY, &k, sizeof k);
@@ -733,6 +755,7 @@ void app_key(int code, int down)
 void app_touch(int state, int x, int y)
 {
     if (app.state != APP_RUNNING) return;
+    if (state == T48_TOUCH_DOWN) app.pressed = t48_now_ms();
     /* a picture fitted to the screen is touched where the finger is on it */
     if (app.w != SW) x = x * app.w / SW;
     if (app.h != SH) y = y * app.h / SH;
@@ -893,6 +916,21 @@ void app_readable(void)
             } else if (h.type == T48_MSG_DTMF && h.len >= sizeof(struct t48_msg_dtmf)) {
                 appsip_dtmf(p[0]);
             }
+        } else if (h.type == T48_MSG_MCAST_JOIN || h.type == T48_MSG_MCAST_LEAVE || h.type == T48_MSG_MCAST_TALK) {
+            if (!mcast_ok()) {
+                if (h.type != T48_MSG_MCAST_LEAVE) {
+                    struct t48_msg_mcast_state st = {T48_MCAST_OFF, 0, 0, "", "", "Not permitted"};
+                    send_msg(T48_MSG_MCAST_STATE, &st, sizeof st);
+                }
+            } else if (h.type == T48_MSG_MCAST_JOIN && h.len >= sizeof(struct t48_msg_mcast_join)) {
+                struct t48_msg_mcast_join j;
+                memcpy(&j, p, sizeof j);
+                appmc_join(&j);
+            } else if (h.type == T48_MSG_MCAST_LEAVE) {
+                appmc_leave();
+            } else if (h.type == T48_MSG_MCAST_TALK && h.len >= sizeof(struct t48_msg_mcast_talk)) {
+                appmc_talk(p[0]);
+            }
         } else if (h.type == T48_MSG_PAUSED) {
             if (app.state == APP_PAUSING) freeze();
         }
@@ -978,6 +1016,7 @@ void app_reaped(pid_t pid, int status)
     logmsg("app %s gone: %s", app.id, reason ? reason : "closed");
     leds_app_release(~0u);
     appsip_gone();   /* its accounts unregister */
+    appmc_gone();    /* and it leaves its multicast group */
     snprintf(name, sizeof name, "%s", app.name);
     if (app.sock >= 0) close(app.sock);
     munmap(app.buf, app.bytes);

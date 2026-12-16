@@ -265,6 +265,7 @@ enum {
     T48_EV_SIP_NOTIFY, /* level 11: a NOTIFY came to one of them. id: its slot; t48_sip_notify(ev) */
     T48_EV_SIP_RESPONSE, /* level 11: a request's final answer. id: its token, state: the status (0 not sent); t48_sip_reason(ev) */
     T48_EV_APPCALL,    /* level 11: the app's own call changed. state: T48_APPCALL_*, id: its account; t48_appcall_*() */
+    T48_EV_MCAST,      /* level 11: its multicast group changed. state: T48_MCAST_*, id: 1 while a stream comes in; t48_mcast_*() */
 };
 
 typedef struct t48_event {
@@ -566,6 +567,25 @@ int t48_appcall_state(void);                      /* T48_APPCALL_* */
 const char *t48_appcall_peer(void);               /* who: what was dialled, then the far end's URI */
 int t48_appcall_code(void);                       /* IDLE: the status it ended with, 0 if none */
 const char *t48_appcall_reason(void);             /* IDLE: why it ended or was not made */
+
+/* Push to talk over multicast (level 11, the "multicast" permission): one
+ * IPv4 multicast group at a time, half duplex, while the app is in front.
+ * What comes in is heard on the loudspeaker. Talking starts only just after
+ * the owner pressed a key or touched the screen (a press starts it, it need
+ * not be held), and the Mute lamp is lit while it talks. A call pauses it;
+ * leaving the front leaves the group, and it is joined again on return.
+ * T48_EV_MCAST follows each change, and t48_mcast_reason says why one was
+ * refused.
+ *
+ *     t48_mcast_join("239.1.2.3:5004", "G726-32", 115);
+ *     ... the owner presses the talk key: t48_mcast_talk(1) ... again: t48_mcast_talk(0) */
+void t48_mcast_join(const char *group, const char *codec, int pt);   /* pt -1: the codec's own */
+void t48_mcast_leave(void);
+void t48_mcast_talk(int on);
+int t48_mcast_state(void);                        /* T48_MCAST_* */
+int t48_mcast_receiving(void);                    /* 1: a stream is coming in */
+const char *t48_mcast_from(void);                 /* who sends it: "192.0.2.7:5004" */
+const char *t48_mcast_reason(void);               /* why the last request was refused; "" if it was not */
 
 /* Other rates and stereo, in whole numbers and cheaply: 44100 or 48000 stereo
  * to the phone's format costs under 1% of its processor. Down, each output

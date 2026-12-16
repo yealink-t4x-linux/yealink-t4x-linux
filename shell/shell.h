@@ -375,6 +375,17 @@ int appsip_in_call(void);
 void appsip_route(void);                     /* where its sound goes may have changed */
 void phone_app_call_route(int route);        /* the app's call's sound to T48AC_ROUTE_*, -1 when over */
 int phone_busy(void);                        /* the owner is on a call, making one, or being offered one */
+
+/* the running app's multicast group (appmc.c, API level 11, "multicast") */
+void appmc_join(const struct t48_msg_mcast_join *j);
+void appmc_leave(void);
+void appmc_talk(int on);
+void appmc_front(int front);                 /* the app came to the front, or left it */
+int appmc_event(const char *type, const char *json, const char *end);   /* 1: t48mcast's, taken */
+int appmc_response(const char *token, int ok, const char *data);         /* 1: the answer to one of ours */
+void appmc_link(int up);
+void appmc_gone(void);
+void phone_app_talk(int on);                 /* the app talks to its group: the Mute lamp */
 int app_call_route(void);                    /* where the app's call is heard now: T48AC_ROUTE_* */
 
 /* the audio service's control socket (audioc.c) */
@@ -533,6 +544,7 @@ int app_launch(const struct manifest *m);  /* 0, or -1 with a reason in app_erro
 const char *app_error(void);
 enum app_state app_state(void);
 const char *app_id(void);                  /* "" if none */
+int app_pressed_within(int ms);            /* the owner pressed a key or touched the app in front that recently */
 int app_folder_changed(void);              /* the running app, or one of its modules, was added, removed or replaced */
 void app_pause(void);
 void app_resume(void);

@@ -98,6 +98,7 @@ static struct {
     int drop_next_out;         /* baresip is about to follow a forward we gave up on: hang that call up */
     char ring_file[300];       /* and its custom sound */
     int muted;
+    int app_talk;              /* the app in front talks to its multicast group (appmc.c) */
     int keypad;                /* in a call: the tone keypad is showing */
     int xfer;                  /* in a call: typing a number to transfer to */
     char note[64];             /* a line for the call screen: "Transfer failed" */
@@ -188,7 +189,7 @@ static void update_lamps(void)
 {
     leds_set(LAMP_SPEAKER, P.route == T48AC_ROUTE_SPEAKER ? LAMP_ON : LAMP_OFF);
     leds_set(LAMP_HEADSET, P.route == T48AC_ROUTE_HEADSET ? LAMP_ON : LAMP_OFF);
-    leds_set(LAMP_MUTE, P.muted ? LAMP_ON : LAMP_OFF);
+    leds_set(LAMP_MUTE, P.muted || P.app_talk ? LAMP_ON : LAMP_OFF);   /* lit too while an app talks to a group */
     /* the lamp at the top right, as Yealink has it: fast for a call ringing, slow for voicemail, on for missed calls */
     leds_set(LAMP_MESSAGE, P.st == PH_INCOMING || P.o_st == O_WAITING ? LAMP_BLINK :
                            phone_messages() ? LAMP_SLOW : P.missed ? LAMP_ON : LAMP_OFF);
@@ -976,9 +977,20 @@ static void other_closed(void)
     P.consult = 0;
 }
 
+/* The Mute lamp is lit while the app in front sends the microphone to its
+ * multicast group: the owner always sees that it listens */
+void phone_app_talk(int on)
+{
+    if (P.app_talk == !!on) return;
+    P.app_talk = !!on;
+    update_lamps();
+    changed();
+}
+
 void phone_sip_link(int up)
 {
     appsip_link(up);
+    appmc_link(up);
     if (!up) {
         for (int i = 0; i < MAX_ACCTS; i++) { A[i].reg = REG_NONE; A[i].msgs = 0; }
         if (P.st == PH_OUTGOING || P.st == PH_INCOMING || P.st == PH_INCALL) {
@@ -995,6 +1007,7 @@ void phone_sip_link(int up)
 
 void phone_sip_response(const char *token, int ok, const char *data)
 {
+    if (appmc_response(token, ok, data)) return;    /* the app's multicast group */
     if (appsip_response(token, ok, data)) return;   /* the app's accounts and requests */
     /* the Remembered keys page asks t48e2e for its list and this phone's fingerprint */
     if (!strcmp(token, "e2e_keys") || !strcmp(token, "e2e_identity") ||
@@ -1050,6 +1063,7 @@ void phone_sip_event(const char *type, const char *j, const char *e)
 
     /* an app's account ("app"), or its request's answer: never the phone's */
     if (appsip_event(type, j, e)) return;
+    if (appmc_event(type, j, e)) return;           /* t48mcast's: the app's multicast group */
     t48_json_str(t48_json_get(j, e, "param"), e, param, sizeof param);
     t48_json_str(t48_json_get(j, e, "accountaor"), e, aor, sizeof aor);
     int acct = acct_by_aor(aor);
