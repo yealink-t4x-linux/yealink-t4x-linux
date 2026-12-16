@@ -45,7 +45,7 @@ A T46S on `stable` gets updates only from releases that carry `T46S-kernel.uimg`
 
 ## The release key
 
-CI signs every `SHA256SUMS` it publishes with an ML-DSA-65 key (issue [#108](https://github.com/M0LTE/yealink-t48s/issues/108)): the testing channel's, a release's (which lists the sticks and the source archive too), and each stick's `install/SHA256SUMS`, with a different context string for a stick. The signature goes beside it as `SHA256SUMS.sig`. Phones check it once their image carries the public key ([install.md](install.md#updates-and-fallback)).
+CI signs every `SHA256SUMS` it publishes with an ML-DSA-65 key (issue [#108](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/108)): the testing channel's, a release's (which lists the sticks and the source archive too), and each stick's `install/SHA256SUMS`, with a different context string for a stick. The signature goes beside it as `SHA256SUMS.sig`. Phones check it once their image carries the public key ([install.md](install.md#updates-and-fallback)).
 
 The private key lives in the secret `RELEASE_SIGNING_KEY` of the GitHub environment `release`, which only the workflow's `sign` job uses, and only for builds of `main` and `v*` tags. Anyone who can push to `main` or a `v*` tag, or change those rules, can sign. CI signs only when the image carries a key: no signed release exists whose image checks nothing, which a phone could otherwise be sent back to.
 
@@ -104,4 +104,4 @@ On `testing`, revert on `main` and let CI publish.
 - Do not edit or delete the rolling tags by hand; CI force-moves them.
 - Do not re-run an old `main` run: it rebuilds old code with a new build time, signs it and publishes it to `testing`. Revert on `main` instead.
 - No `pull_request` triggers in CI without the owner's agreement: the runners must not run outside code.
-- Apps are separate: every push to `main` or `testing` of [yealink-t48s-apps](https://github.com/M0LTE/yealink-t48s-apps) rebuilds its feeds on GitHub Pages straight away. Its stable feed builds against `sdk-latest` unless a release tag is set in its workflow; its Testing feed builds against the SDK on `system-latest`, so an app can use what a change to `main` added to the app protocol as soon as testing phones have it.
+- Apps are separate: every push to `main` or `testing` of [yealink-t48s-apps](https://github.com/yealink-t4x-linux/yealink-t4x-apps) rebuilds its feeds on GitHub Pages straight away. Its stable feed builds against `sdk-latest` unless a release tag is set in its workflow; its Testing feed builds against the SDK on `system-latest`, so an app can use what a change to `main` added to the app protocol as soon as testing phones have it.

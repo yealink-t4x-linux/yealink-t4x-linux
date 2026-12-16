@@ -1,6 +1,6 @@
 # Contributing
 
-Pull requests are welcome, small or large, written by hand or with an AI tool. This page is the rules; the detail is in the docs it links. Apps have their own repository, [M0LTE/yealink-t48s-apps](https://github.com/M0LTE/yealink-t48s-apps), with a shorter page that points back here.
+Pull requests are welcome, small or large, written by hand or with an AI tool. This page is the rules; the detail is in the docs it links. Apps have their own repository, [yealink-t4x-linux/yealink-t4x-apps](https://github.com/yealink-t4x-linux/yealink-t4x-apps), with a shorter page that points back here.
 
 ## Before you start
 

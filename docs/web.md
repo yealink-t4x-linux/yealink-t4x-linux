@@ -1,6 +1,6 @@
 # The web setup page
 
-Issue [#37](https://github.com/M0LTE/yealink-t48s/issues/37). Source: [`webconfig/`](../webconfig) (the server `t48-web`: [`http.c`](../webconfig/http.c), the pages: [`pages.c`](../webconfig/pages.c)), [`shell/watch.c`](../shell/watch.c) (how the phone's screens notice a change), the Access page in [`shell/settings.c`](../shell/settings.c).
+Issue [#37](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/37). Source: [`webconfig/`](../webconfig) (the server `t48-web`: [`http.c`](../webconfig/http.c), the pages: [`pages.c`](../webconfig/pages.c)), [`shell/watch.c`](../shell/watch.c) (how the phone's screens notice a change), the Access page in [`shell/settings.c`](../shell/settings.c).
 
 Typing a SIP password on the phone's on-screen keyboard works but is fiddly. This is the comfortable way: a page served by the phone itself, for a browser on the same network. It reads and writes the same settings files as the phone's own Settings screens ([settings.md](settings.md)), so the two always agree. It uses the same words and the same look as the phone's screen: [style.md](style.md), [design/](design/README.md).
 
@@ -108,7 +108,7 @@ A front end for `t48-update` ([install.md](install.md)), which does all of the w
 
 ## HTTPS
 
-Issue [#112](https://github.com/M0LTE/yealink-t48s/issues/112). Source: [`webconfig/tls.c`](../webconfig/tls.c) (the listener, the certificate), [`webconfig/acme.c`](../webconfig/acme.c) (the ACME client), [`shell/webcert.c`](../shell/webcert.c) (what both sides show, and when to renew).
+Issue [#112](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/112). Source: [`webconfig/tls.c`](../webconfig/tls.c) (the listener, the certificate), [`webconfig/acme.c`](../webconfig/acme.c) (the ACME client), [`shell/webcert.c`](../shell/webcert.c) (what both sides show, and when to renew).
 
 Plain HTTP until a certificate is installed. Then the page is served over HTTPS on port 443 as well, and plain HTTP sends every request there (307), except `/.well-known/acme-challenge/`. It does so whatever the certificate's dates and the phone's clock: falling back to plain HTTP when renewal fails would hand the page back to whoever blocks renewal. An expired certificate gives a browser warning instead, and the screens say why.
 

@@ -363,6 +363,18 @@ int feeds_name_ok(const char *name)
     return 1;
 }
 
+/* A feed address from before the move to the yealink-t4x-linux organisation (the
+ * Testing feed added by hand, an app installed from it) as it is now: GitHub Pages
+ * does not redirect the old one. */
+static void feeds_moved(char *url, size_t n)
+{
+    size_t ol = strlen(T48_FEED_HOME_OLD);
+    if (strncmp(url, T48_FEED_HOME_OLD, ol)) return;
+    char rest[256];
+    snprintf(rest, sizeof rest, "%s", url + ol);
+    snprintf(url, n, "%s%s", T48_FEED_HOME, rest);
+}
+
 /* the key of a feed's name beside the key of its URL: name for url, name3 for url3 */
 static void name_key(const char *urlkey, char *out, size_t n)
 {
@@ -384,7 +396,9 @@ int feeds_list(struct t48_feed out[T48_FEEDS])
         char key[8], url[256];
         if (k) snprintf(key, sizeof key, "url%d", k);
         else snprintf(key, sizeof key, "url");
-        if (!cfg_get("feed", key, url, sizeof url) || !feeds_url_ok(url)) continue;
+        if (!cfg_get("feed", key, url, sizeof url)) continue;
+        feeds_moved(url, sizeof url);
+        if (!feeds_url_ok(url)) continue;
         int dup = 0;
         for (int i = 0; i < n; i++) dup |= !strcmp(out[i].url, url);
         if (dup) continue;
@@ -600,6 +614,7 @@ int app_source(const char *state, const char *id, char *url, size_t n)
         if (!strncmp(line, id, il) && line[il] == ' ') { snprintf(url, n, "%s", line + il + 1); found = 1; }
     }
     fclose(f);
+    if (found) feeds_moved(url, n);
     return found;
 }
 

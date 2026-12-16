@@ -1,12 +1,12 @@
-Source for the binaries of yealink-t48s @VERSION@
+Source for the binaries of yealink-t4x-linux @VERSION@
 ==================================================
 
 This archive goes with the release files built from commit
-@COMMIT@ of https://github.com/M0LTE/yealink-t48s
+@COMMIT@ of https://github.com/yealink-t4x-linux/yealink-t4x-linux
 (t48s-stick.zip, t48s-live.tar.gz, Image-kexec, Image-kexec-linux3.6,
 T48S-kernel.uimg, system.img, rootfs.cpio.gz, t48s-sdk.tar.gz).
 
-yealink-t48s-@VERSION@.tar.gz
+yealink-t4x-linux-@VERSION@.tar.gz
     The repository at that commit: our own programs (AGPL-3.0-or-later),
     the kernel drivers, device trees, patches and configurations
     (GPL-2.0; kernel/, kernel6/, kmod/), the Buildroot external tree

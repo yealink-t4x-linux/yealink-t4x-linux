@@ -1,14 +1,14 @@
 # The app SDK
 
-Everything needed to build apps for the T48 firmware without this repository: the cross compiler and musl for the phone (Buildroot's relocatable SDK), libt48 and its headers, mbedTLS, the PC simulator, a packaging tool and shared make rules. Issue [#21](https://github.com/M0LTE/yealink-t48s/issues/21). Apps themselves live in [M0LTE/yealink-t48s-apps](https://github.com/M0LTE/yealink-t48s-apps), which has a guide to writing one.
+Everything needed to build apps for the T48 firmware without this repository: the cross compiler and musl for the phone (Buildroot's relocatable SDK), libt48 and its headers, mbedTLS, the PC simulator, a packaging tool and shared make rules. Issue [#21](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/21). Apps themselves live in [yealink-t4x-linux/yealink-t4x-apps](https://github.com/yealink-t4x-linux/yealink-t4x-apps), which has a guide to writing one.
 
 ## Getting it
 
 The newest build is always at the same address, on the rolling pre-release `sdk-latest`:
 
 ```
-curl -fsSLO https://github.com/M0LTE/yealink-t48s/releases/download/sdk-latest/t48s-sdk.tar.gz
-curl -fsSLO https://github.com/M0LTE/yealink-t48s/releases/download/sdk-latest/t48s-sdk.tar.gz.sha256
+curl -fsSLO https://github.com/yealink-t4x-linux/yealink-t4x-linux/releases/download/sdk-latest/t48s-sdk.tar.gz
+curl -fsSLO https://github.com/yealink-t4x-linux/yealink-t4x-linux/releases/download/sdk-latest/t48s-sdk.tar.gz.sha256
 sha256sum -c t48s-sdk.tar.gz.sha256
 tar -xzf t48s-sdk.tar.gz                 # makes t48s-sdk/
 t48s-sdk/relocate-sdk.sh                 # once, after unpacking or moving it
@@ -25,11 +25,11 @@ Every build of `main` also puts its SDK on `system-latest`, the phones' testing 
 |---|---|
 | `bin/arm-buildroot-linux-musleabi-gcc` | the cross compiler: ARM1176, soft-float, musl, static |
 | `arm-buildroot-linux-musleabi/sysroot` | musl, libt48 (`-lt48`, `t48.h`), mbedTLS and the rest of the phone's libraries |
-| `bin/t48-sim` | the PC simulator ([docs/shell.md](https://github.com/M0LTE/yealink-t48s/blob/main/docs/shell.md#the-simulator)) |
+| `bin/t48-sim` | the PC simulator ([docs/shell.md](https://github.com/yealink-t4x-linux/yealink-t4x-linux/blob/main/docs/shell.md#the-simulator)) |
 | `bin/t48-pack` | makes a `.t48app` from an app folder, and `index.json` for a feed |
 | `share/t48/app.mk` | make rules: an app's Makefile is three lines |
 | `share/t48/libt48/` | libt48's source, for building apps to run in the simulator |
-| `share/t48/api` | the app protocol level this SDK speaks (2 added the theme, 3 flipping for games, 4 sound, 5 the lamps, 6 screens of other sizes, 7 the microphone and the phone keys). An app built with this SDK still runs on older firmware, without what that firmware lacks ([docs/app-protocol.md](https://github.com/M0LTE/yealink-t48s/blob/main/docs/app-protocol.md)) |
+| `share/t48/api` | the app protocol level this SDK speaks (2 added the theme, 3 flipping for games, 4 sound, 5 the lamps, 6 screens of other sizes, 7 the microphone and the phone keys). An app built with this SDK still runs on older firmware, without what that firmware lacks ([docs/app-protocol.md](https://github.com/yealink-t4x-linux/yealink-t4x-linux/blob/main/docs/app-protocol.md)) |
 | `share/t48/VERSION` | the commit and date it was built from |
 
 ## An app's Makefile

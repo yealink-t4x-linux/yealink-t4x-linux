@@ -1,6 +1,6 @@
 # The NAND flash from our kernel
 
-Issue [#5](https://github.com/M0LTE/yealink-t48s/issues/5). This page is about the chip, its error correction and reading it. **Since 2026-11-23 the driver also writes, but only our own small range**: see [flash.md](flash.md) for that and [backup.md](backup.md) for the backup and the way back. The sections "Our driver" and "What writing safely will need" below describe the read-only driver as it was and what was planned; they are kept as the record.
+Issue [#5](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/5). This page is about the chip, its error correction and reading it. **Since 2026-11-23 the driver also writes, but only our own small range**: see [flash.md](flash.md) for that and [backup.md](backup.md) for the backup and the way back. The sections "Our driver" and "What writing safely will need" below describe the read-only driver as it was and what was planned; they are kept as the record.
 
 ## Summary
 
@@ -84,7 +84,7 @@ Counters after all of that: 1 chip command blocked (the reset the NAND layer sen
 
 ## What writing safely will need
 
-Not done, and not to be done without Tom's go-ahead. Input for [#29](https://github.com/M0LTE/yealink-t48s/issues/29), [#30](https://github.com/M0LTE/yealink-t48s/issues/30) and [#8](https://github.com/M0LTE/yealink-t48s/issues/8).
+Not done, and not to be done without Tom's go-ahead. Input for [#29](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/29), [#30](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/30) and [#8](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/8).
 
 - **ECC: settled.** Writes must use the phone's layout above (hardware engine, 7 bytes per 512, at spare bytes 9 to 15). Mainline's write routine, by its code, produces exactly that when built for 7 ECC bytes. Anything written can be read back raw and checked against the software code before it is trusted.
 - **U-Boot must read the kernel we write.** Same ECC, so yes in principle. Still to check in U-Boot's code: how its `nboot` treats a bad block inside the kernel partition (skip, or fail). This phone has none, others will.

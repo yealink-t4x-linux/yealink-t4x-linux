@@ -1,6 +1,6 @@
 # kernel6: the phone's kernel
 
-Issues [#38](https://github.com/M0LTE/yealink-t48s/issues/38) and [#55](https://github.com/M0LTE/yealink-t48s/issues/55). **Linux 6.18 is the phone's kernel since 2026-11-24**: it is what CI builds as `Image-kexec` and the live set, and what the release carries. It began as a spike to leave Linux 3.6.11 (2012) for a kernel that is still maintained. [`kernel/`](../kernel/README.md) (3.6.11) is kept as a fallback build, `Image-kexec-linux3.6`, for one release.
+Issues [#38](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/38) and [#55](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/55). **Linux 6.18 is the phone's kernel since 2026-11-24**: it is what CI builds as `Image-kexec` and the live set, and what the release carries. It began as a spike to leave Linux 3.6.11 (2012) for a kernel that is still maintained. [`kernel/`](../kernel/README.md) (3.6.11) is kept as a fallback build, `Image-kexec-linux3.6`, for one release.
 
 ## Which kernel, which compiler (issue #39)
 

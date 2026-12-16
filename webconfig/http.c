@@ -791,7 +791,7 @@ void page_end(struct req *r)
 {
     H("<footer>");
     transport_note(r);
-    H("<p class='dim small'>Firmware %s. AGPL-3.0-or-later. <a href='https://github.com/M0LTE/yealink-t48s'>Source</a></p></footer>"
+    H("<p class='dim small'>Firmware %s. AGPL-3.0-or-later. <a href='https://github.com/yealink-t4x-linux/yealink-t4x-linux'>Source</a></p></footer>"
       "</main></div></body></html>", T48_VERSION);
     send_page(r, 200);
 }

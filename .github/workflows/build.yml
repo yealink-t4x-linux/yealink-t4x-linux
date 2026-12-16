@@ -233,7 +233,7 @@ jobs:
           cp "$RUNNER_TEMP"/k6/linux-6.*.tar.xz "$S/linux/"
           # Linux 3.6.11 is already in legal-info while the headers come from it
           [ -n "$(find "$S/buildroot/legal-info" -name linux-3.6.11.tar.xz | head -n 1)" ] || cp linux-3.6.11.tar.xz "$S/linux/"
-          git archive --prefix="yealink-t48s-$T48_VERSION/" -o "$S/yealink-t48s-$T48_VERSION.tar.gz" HEAD
+          git archive --prefix="yealink-t4x-linux-$T48_VERSION/" -o "$S/yealink-t4x-linux-$T48_VERSION.tar.gz" HEAD
           sed "s/@VERSION@/$T48_VERSION/g; s/@COMMIT@/$GITHUB_SHA/g" tools/sources-readme.txt > "$S/README.txt"
           # the archives inside are compressed already
           tar -C "$RUNNER_TEMP" -I 'gzip -1' -cf "$RUNNER_TEMP/t48s-sources.tar.gz" t48s-sources

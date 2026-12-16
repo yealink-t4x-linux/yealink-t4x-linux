@@ -1,6 +1,6 @@
 # Installing to flash
 
-Issues [#8](https://github.com/M0LTE/yealink-t48s/issues/8) (installer), [#29](https://github.com/M0LTE/yealink-t48s/issues/29) (layout), [#30](https://github.com/M0LTE/yealink-t48s/issues/30) (way back), [#31](https://github.com/M0LTE/yealink-t48s/issues/31) (updates), [#32](https://github.com/M0LTE/yealink-t48s/issues/32) (rescue).
+Issues [#8](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/8) (installer), [#29](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/29) (layout), [#30](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/30) (way back), [#31](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/31) (updates), [#32](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/32) (rescue).
 
 **Status, 2026-11-24: installed on Tom's phone.** First from a PC with `tools/t48install.sh` (below), then restored and installed again from the phone's own screen ([installer.md](installer.md)), which is the owner's route ([guide.md](guide.md)). Every later change reached the phone through its own updater.
 
@@ -80,7 +80,7 @@ Nothing is installed by itself: the phone installs when asked. It checks when as
 
 ### The daily check
 
-Issue [#80](https://github.com/M0LTE/yealink-t48s/issues/80). The runit service `update-check` runs `t48-update daily`, which asks the phone's channel for its newest release (as `check` does: stable the newest release, testing `system-latest`, a URL its `VERSION`) and the app feeds for newer versions of installed apps, each app from the feed it came from (`t48-app check`, [apps.md](apps.md#feeds)). It never installs.
+Issue [#80](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/80). The runit service `update-check` runs `t48-update daily`, which asks the phone's channel for its newest release (as `check` does: stable the newest release, testing `system-latest`, a URL its `VERSION`) and the app feeds for newer versions of installed apps, each app from the feed it came from (`t48-app check`, [apps.md](apps.md#feeds)). It never installs.
 
 - **When.** Once a night at the phone's own time, chosen at random between 01:00 and 05:00 in its time zone and kept in `/data/phone/update-check`, so phones spread out. And three minutes after a start when the last check is over a day old, which also covers a night the phone was off. Not before the clock has been set.
 - **What it tells.** The home screen's notices (`Update available`, `2 app updates`: [settings.md](settings.md#update)) and the web setup page's overview. What it found is kept in `/data/phone/update-latest` with the version it was compared with, so it survives a restart and stops counting once that release runs.
@@ -92,13 +92,13 @@ Issue [#80](https://github.com/M0LTE/yealink-t48s/issues/80). The runit service 
 
 | Channel | What | Where |
 |---|---|---|
-| `stable` | the newest `v*` release | `github.com/M0LTE/yealink-t48s/releases/latest/download` |
+| `stable` | the newest `v*` release | `github.com/yealink-t4x-linux/yealink-t4x-linux/releases/latest/download` |
 | `testing` | the newest build of `main`, the rolling pre-release `system-latest` | `.../releases/download/system-latest` |
 | a URL | the owner's own builds | any `http://` or `https://` folder with these files |
 
 Downloads use HTTPS with the image's own certificate list, and each file is compared with its SHA-256 in `SHA256SUMS` before anything is written.
 
-**Signatures** (issue [#108](https://github.com/M0LTE/yealink-t48s/issues/108)). `SHA256SUMS.sig` is `SHA256SUMS` signed with the release key, ML-DSA-65, so a release does not rest on GitHub's classical TLS certificate. An image whose `/etc/t48-release-keys.pem` holds a key (`t48-verify -k` decides, for the phone and CI alike) checks it before it believes `SHA256SUMS`, on every channel, for check, install and kernel alike, and stops before anything is downloaded or written. The signed list must name `VERSION`, and `VERSION`'s `time=` line (when the release was built) must not be before the running image's (`/etc/t48-release`):
+**Signatures** (issue [#108](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/108)). `SHA256SUMS.sig` is `SHA256SUMS` signed with the release key, ML-DSA-65, so a release does not rest on GitHub's classical TLS certificate. An image whose `/etc/t48-release-keys.pem` holds a key (`t48-verify -k` decides, for the phone and CI alike) checks it before it believes `SHA256SUMS`, on every channel, for check, install and kernel alike, and stops before anything is downloaded or written. The signed list must name `VERSION`, and `VERSION`'s `time=` line (when the release was built) must not be before the running image's (`/etc/t48-release`):
 
 | Refusal | Cause |
 |---|---|

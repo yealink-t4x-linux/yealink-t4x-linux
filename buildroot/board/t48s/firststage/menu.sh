@@ -82,7 +82,7 @@ menu_help() {
         echo "  Settings wiped from this menu are kept in /data/aside-1,"
         echo "  aside-2 and so on. Moving the files back restores them."
         echo
-        echo "  github.com/M0LTE/yealink-t48s, docs/install.md"
+        echo "  github.com/yealink-t4x-linux/yealink-t4x-linux, docs/install.md"
         echo
         echo "  OK to go back"
     } > "$MENU_TTY" 2>/dev/null

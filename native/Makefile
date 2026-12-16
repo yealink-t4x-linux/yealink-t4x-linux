@@ -84,4 +84,4 @@ cpubench: cpubench.c
 	$(MUSLCC) -O2 -o $@ $<
 
 # The waterfall and the GB7RDG links screen (t48ui) are apps now, in
-# M0LTE/yealink-t48s-apps (apps/waterfall, apps/links).
+# yealink-t4x-linux/yealink-t4x-apps (apps/waterfall, apps/links).
