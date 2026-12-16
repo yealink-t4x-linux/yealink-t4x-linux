@@ -11,6 +11,8 @@ Phones never install anything by themselves. They check their channel once a day
 
 Each channel is a folder with `VERSION`, `SHA256SUMS`, `SHA256SUMS.sig` (once the release key is set, below), `system.img` and one kernel per model (`T48S-kernel.uimg`, `T46S-kernel.uimg`). The system image is shared; each phone takes only its own model's kernel. Each also has the app SDK from the same commit, `t48s-sdk.tar.gz`, which phones do not fetch (`system-latest` also has `t48s-sdk.tar.gz.sha256`). A phone follows `stable` unless its owner picks `testing` (Settings, Update, or `t48-update channel testing`). More in [install.md](install.md#updates-and-fallback).
 
+Each also has the emulator image from the same commit, `t48s-emu-linux-amd64.tar.gz` ([emu-protocol.md](emu-protocol.md)), which phones do not fetch either. On a release, `SHA256SUMS` lists it; on `system-latest` it has its own `.sha256`. CI builds and boots it in its own job, `emu`; if that fails, everything else is published without it, and the run shows a warning. `system-latest` then keeps the emulator image from an earlier build, whose `info.json` says which.
+
 Other rolling pre-releases, also from builds of `main`:
 
 - `t46s-latest`: the T46S stick, `t46s-stick.zip`.

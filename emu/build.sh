@@ -11,8 +11,8 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
 docker build -q -t t48s-emu-build "$REPO/emu" >/dev/null
-# the checkout read-only; T48_VERSION from git here, as the container's copy is not a checkout
+# the checkout read-only; T48_VERSION (unless set, as CI does) and T48_COMMIT from git here
 exec docker run --rm -v "$REPO":/src:ro -v "$OUT":/out -e EMU_EXAMPLES="${EMU_EXAMPLES:-}" \
-    -e T48_VERSION="$(git -C "$REPO" describe --tags --always --dirty 2>/dev/null || echo unknown)" \
-    -e T48_COMMIT="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)" \
+    -e T48_VERSION="${T48_VERSION:-$(git -C "$REPO" describe --tags --always --dirty 2>/dev/null || echo unknown)}" \
+    -e T48_COMMIT="${T48_COMMIT:-$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)}" \
     -u "$(id -u):$(id -g)" -e HOME=/tmp t48s-emu-build sh /src/emu/mkimage.sh /src /out
