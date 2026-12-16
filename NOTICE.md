@@ -24,6 +24,7 @@ Each file says which in its `SPDX-License-Identifier` line. A patch carries the 
 | DejaVu Sans and DejaVu Sans Mono, as glyph tables for the boot banner | `native/gen/fonts.h` | Bitstream Vera licence, DejaVu's changes public domain: `native/gen/LICENSE-DejaVu.txt` |
 | mldsa-native's ML-DSA (the PQ Code Package authors), its portable C, for the release signature check `t48-verify` | `native/third_party/mldsa-native/` | Apache-2.0 or ISC or MIT, `native/third_party/mldsa-native/LICENSE` |
 | A patch to re for Linux 3.6 headers | `sip/patches/` | BSD-3-Clause, as re |
+| G.726-32 coder, written after the structure of the CCITT ADPCM reference code Sun Microsystems released for unrestricted use | `sip/modules/t48g726/g726.c` | AGPL-3.0-or-later; Sun's code: unrestricted use |
 | Patches to Linux 6.18 | `kernel6/patches/` | GPL-2.0, as Linux |
 
 ## Third-party programs in what a release ships

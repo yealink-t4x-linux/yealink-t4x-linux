@@ -24,6 +24,7 @@ Issue [#25](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/25). D
 | `srtp`, `t48e2e` | media encryption, per account: SDES-SRTP, and DTLS-SRTP with our own `t48e2e` in place of baresip's `dtls_srtp`: DTLS 1.3 with ML-KEM, a code to read out, remembered keys ([SRTP](#srtp), [e2e.md](e2e.md)). Loaded only when an account uses them |
 | `t48timer` | ours: session timers, RFC 4028 ([Interoperability](#interoperability)) |
 | `t48mwi` | ours: asks each account's server about waiting voicemail (RFC 3842) and passes the answer on as an event, for the message lamp. baresip's own `mwi` module is not built: it can spin for ever at start when an account registers before its start-up timer runs (seen against a server on the same machine), and it delays shutdown by half a second |
+| `t48g726` | ours: G.726-32, which baresip lacks: ADPCM at 32 kbit/s, RFC 3551 packing, a dynamic payload type ([Codecs](#codecs)) |
 | `opus`, `g711`, `libg722` | codecs: Opus, G.711 (PCMU, PCMA) and G.722 ([Codecs](#codecs)). Neither Opus nor G.722 is inside baresip: `opus` wraps [libopus](https://opus-codec.org) 1.6.1 (BSD-3-Clause), built fixed point; `libg722` wraps sippy's [libg722](https://github.com/sippy/libg722) (two C files, BSD-2-Clause and public domain) |
 | `auresamp` | converts the 16 kHz device audio to and from 8 kHz for G.711 |
 | `t48audio` | ours: the call stream to the audio service (see below) |
@@ -350,13 +351,15 @@ Offered in this order: **Opus, G.722, G.711**. Measured on the phone on 2026-11-
 |---|---|---|---|
 | Opus, complexity 3, 32 kbit/s, FEC | wideband | 28% | yes, first |
 | G.722 | wideband, 64 kbit/s | 13% | yes |
-| G.711 (PCMU, PCMA) | narrowband, 64 kbit/s | 10% | yes, last |
+| G.711 (PCMU, PCMA) | narrowband, 64 kbit/s | 10% | yes |
+| G.726-32 | narrowband, 32 kbit/s | not measured | yes, last |
 | G.729 | narrowband, 8 kbit/s | not built | no |
 | Speex | narrow or wideband | not built | no |
 | iLBC | narrowband | not built | no |
 | AMR-WB (G.722.2) | wideband | not built | no |
 | Codec2 | narrowband, under 3.2 kbit/s | not built | no |
 
+- **G.726-32:** narrowband ADPCM, worse than G.711 and rare on providers, but some paging and push-to-talk systems carry nothing else. baresip has none, so `t48g726` is ours: the coder is the structure of Sun's CCITT reference code (free for any use, [NOTICE.md](../NOTICE.md)), with RFC 3551 packing (the first sample in the low four bits) and a dynamic payload type. Offered last, after G.711. Checked against ffmpeg's decoder on a capture of real G.726 traffic: the two agree to a correlation of 0.995, and a tandem through both loses about 3 dB of signal to noise on speech. `sip/test/g726-test.sh` tests the coder on its own; `call-test.sh` makes a call with G.726 alone.
 - **G.729:** narrowband and worse than G.711; its only use is a thin trunk, and a provider with G.729 also has G.711. bcg729 (GPL-3.0-or-later) would fit our licence if one is ever needed.
 - **Speex:** replaced by Opus, by the same people; few providers offer it.
 - **iLBC:** narrowband; Opus with FEC copes with loss better.

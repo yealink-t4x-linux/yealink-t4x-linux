@@ -46,8 +46,9 @@ OPENSSL=openssl-4.1.0
 # srtp: SDES media encryption, per account (issue #78). t48e2e: DTLS-SRTP,
 # end to end and post-quantum with DTLS 1.3, with a code to read out and
 # remembered keys (docs/e2e.md); it replaces baresip's dtls_srtp.
+# t48g726: G.726-32, which baresip lacks (offered last).
 MODULES="account;menu;opus;g711;libg722;auresamp;aufile;ausine;stdio;srtp"
-APP_MODULES="t48audio;t48ctrl;t48mwi;t48keepalive;t48timer;t48pq;t48e2e"
+APP_MODULES="t48audio;t48ctrl;t48mwi;t48keepalive;t48timer;t48pq;t48e2e;t48g726"
 
 LLVM_AR=$(command -v llvm-ar || command -v llvm-ar-21)
 LLVM_RANLIB=$(command -v llvm-ranlib || command -v llvm-ranlib-21)
