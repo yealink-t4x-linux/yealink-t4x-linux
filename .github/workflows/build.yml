@@ -29,9 +29,9 @@
 # passed on. Once the image carries a release public key, nothing is published
 # unless it is signed and verifies against that key (docs/releasing.md).
 # A separate quick job, check, runs the shell's and the web setup page's tests.
-# Another, emu, builds and tests the emulator image (t48s-emu-linux-amd64.tar.gz,
-# docs/emu-protocol.md) beside the phone's build. Builds of main put it on
-# system-latest, a v* release carries it in SHA256SUMS. If it fails, the phone's
+# Another, emu, builds and tests the emulator images (t48s-emu-linux-amd64.tar.gz and
+# -arm64, docs/emu-protocol.md) beside the phone's build. Builds of main put them on
+# system-latest, a v* release carries them in SHA256SUMS. If one fails, the phone's
 # files are published all the same, without it, and the run warns.
 name: build
 
@@ -274,11 +274,20 @@ jobs:
             latest/
           retention-days: 30
 
-  # The emulator image (docs/emu-protocol.md): the firmware's programs for a PC,
-  # built in emu/Dockerfile's Debian trixie and booted by emu/test.sh there. Its
-  # own job, needing nothing from build, so the phone's build takes no longer.
+  # The emulator images (docs/emu-protocol.md): the firmware's programs for a PC,
+  # built in emu/Dockerfile's Debian trixie and booted by emu/test.sh there, one
+  # for each kind of PC on a runner of that kind. Its own job, needing nothing from
+  # build, so the phone's build takes no longer.
   emu:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -307,10 +316,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: t48s-emu-${{ github.sha }}
+          name: t48s-emu-${{ github.sha }}-${{ matrix.arch }}
           path: |
-            ${{ runner.temp }}/emu/t48s-emu-linux-amd64.tar.gz
-            ${{ runner.temp }}/emu/t48s-emu-linux-amd64.tar.gz.sha256
+            ${{ runner.temp }}/emu/t48s-emu-linux-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/emu/t48s-emu-linux-${{ matrix.arch }}.tar.gz.sha256
           retention-days: 30
 
   # The release key (issue #108, docs/releasing.md "The release key"). Builds of
@@ -325,8 +334,8 @@ jobs:
   #   not among the image's keys: the job passes, says why, and nothing is
   #   published, so no phone is offered a release it would refuse.
   # Debian 13 for OpenSSL 3.5, which has ML-DSA.
-  # A v* tag's emulator image goes in out/ first, so SHA256SUMS lists it and the
-  # signature covers it; a failed emu job leaves it out and stops nothing.
+  # A v* tag's emulator images go in out/ first, so SHA256SUMS lists them and the
+  # signature covers them; one that failed is left out and stops nothing.
   sign:
     needs: [build, emu]
     if: ${{ !cancelled() && needs.build.result == 'success' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
@@ -349,21 +358,23 @@ jobs:
         with:
           name: t48s-${{ github.sha }}
 
+      # those that were built: none is an empty folder
       - uses: actions/download-artifact@v4
-        if: needs.emu.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
         with:
-          name: t48s-emu-${{ github.sha }}
+          pattern: t48s-emu-${{ github.sha }}-*
+          merge-multiple: true
           path: emu-out
 
-      - name: Emulator image into the release
+      - name: Emulator images into the release
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          if [ -f emu-out/t48s-emu-linux-amd64.tar.gz ]; then
-            cp emu-out/t48s-emu-linux-amd64.tar.gz out/
-            (cd out && rm SHA256SUMS && sha256sum * > SHA256SUMS)
-          else
-            echo "::warning::No emulator image in this release: the emu job did not pass"
-          fi
+          for a in amd64 arm64; do
+            if [ -f "emu-out/t48s-emu-linux-$a.tar.gz" ]; then cp "emu-out/t48s-emu-linux-$a.tar.gz" out/
+            else echo "::warning::No $a emulator image in this release: its emu job did not pass"; fi
+          done
+          (cd out && rm SHA256SUMS && sha256sum * > SHA256SUMS)
 
       - name: Sign
         id: sign
@@ -379,9 +390,9 @@ jobs:
           case $k in
           0) ;;
           1) echo "no release key in this image: published unsigned"
-             # out/ changed when it took the emulator image: pass on this copy
+             # out/ changed when it took the emulator images: pass on this copy
              out publish=yes
-             if [ -f out/t48s-emu-linux-amd64.tar.gz ]; then out "artifact=t48s-$GITHUB_SHA-signed"; else out "artifact=t48s-$GITHUB_SHA"; fi
+             if ls out/t48s-emu-linux-*.tar.gz >/dev/null 2>&1; then out "artifact=t48s-$GITHUB_SHA-signed"; else out "artifact=t48s-$GITHUB_SHA"; fi
              exit 0 ;;
           *) echo "::error::$keys holds a key that is not an ML-DSA-65 public key"; exit 1 ;;
           esac
@@ -431,9 +442,11 @@ jobs:
           name: ${{ needs.sign.outputs.artifact }}
 
       - uses: actions/download-artifact@v4
-        if: needs.emu.result == 'success' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
         with:
-          name: t48s-emu-${{ github.sha }}
+          pattern: t48s-emu-${{ github.sha }}-*
+          merge-multiple: true
           path: emu-out
 
       - name: Version
@@ -467,7 +480,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git push -f origin "$GITHUB_SHA:refs/tags/system-latest"
-          notes="The newest build of the system image and the kernel, for testing: $T48_VERSION, built from $GITHUB_REF_NAME at $GITHUB_SHA. An installed phone follows it with: t48-update channel testing (docs/install.md). t48s-sdk.tar.gz is the app SDK from the same commit, for apps that need what this build has (sdk/README.md); t48s-emu-linux-amd64.tar.gz is the same build for a PC, for the emulator (docs/emu-protocol.md). No SSH keys inside. Source for Linux, busybox, the compiler and the other third-party parts: NOTICE.md in the repository."
+          notes="The newest build of the system image and the kernel, for testing: $T48_VERSION, built from $GITHUB_REF_NAME at $GITHUB_SHA. An installed phone follows it with: t48-update channel testing (docs/install.md). t48s-sdk.tar.gz is the app SDK from the same commit, for apps that need what this build has (sdk/README.md); t48s-emu-linux-amd64.tar.gz and t48s-emu-linux-arm64.tar.gz are the same build for a PC, for the emulator (docs/emu-protocol.md). No SSH keys inside. Source for Linux, busybox, the compiler and the other third-party parts: NOTICE.md in the repository."
           if gh release view system-latest >/dev/null 2>&1; then
             gh release edit system-latest --prerelease --latest=false --title "System (latest build, testing)" --notes "$notes"
           else
@@ -488,14 +501,16 @@ jobs:
           (cd out && sha256sum t48s-sdk.tar.gz > "$RUNNER_TEMP/t48s-sdk.tar.gz.sha256")
           gh release upload system-latest out/t48s-sdk.tar.gz --clobber
           gh release upload system-latest "$RUNNER_TEMP/t48s-sdk.tar.gz.sha256" --clobber
-          # the emulator image from the same commit, outside SHA256SUMS too, its checksum last;
-          # if the emu job failed, the one from an earlier build stays (its info.json says which)
-          if [ -f emu-out/t48s-emu-linux-amd64.tar.gz ]; then
-            gh release upload system-latest emu-out/t48s-emu-linux-amd64.tar.gz --clobber
-            gh release upload system-latest emu-out/t48s-emu-linux-amd64.tar.gz.sha256 --clobber
-          else
-            echo "::warning::system-latest keeps an older emulator image: the emu job did not pass"
-          fi
+          # the emulator images from the same commit, outside SHA256SUMS too, each checksum last;
+          # if one failed, the one from an earlier build stays (its info.json says which)
+          for a in amd64 arm64; do
+            if [ -f "emu-out/t48s-emu-linux-$a.tar.gz" ]; then
+              gh release upload system-latest "emu-out/t48s-emu-linux-$a.tar.gz" --clobber
+              gh release upload system-latest "emu-out/t48s-emu-linux-$a.tar.gz.sha256" --clobber
+            else
+              echo "::warning::system-latest keeps an older $a emulator image: its emu job did not pass"
+            fi
+          done
 
       # The T46S owner's stick from the newest build of main (docs/models.md), until
       # a v* release carries it
@@ -523,4 +538,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" \
-            --notes "t48s-stick.zip (SIP-T48S) or t46s-stick.zip (SIP-T46S) is what a phone owner needs: unpack it onto a FAT32 USB stick, start the phone from it, and install from the phone's own screen if you want to keep it (docs/guide.md). Use a 5 V power supply of 1.5 A or more. It holds no keys and no password; SSH is off until it is turned on at the phone's screen (Settings, Access). The rest is for developers and for the updater: t48s-live.tar.gz and t46s-live.tar.gz are the same three start files for a TFTP server (docs/live-image.md); system.img, T48S-kernel.uimg and T46S-kernel.uimg are what an installed phone on the stable channel updates itself from, each phone its own model's kernel (docs/install.md); SHA256SUMS lists every file and SHA256SUMS.sig, when present, is its ML-DSA-65 signature with the release key (docs/releasing.md); rootfs.cpio.gz is the system image's files as an archive; Image-kexec (Linux 6.18) and Image-kexec-linux3.6 (the old kernel, kept as a fallback for this release only) start by kexec from Yealink's firmware; t48s-sdk.tar.gz is the app SDK (sdk/README.md); t48s-emu-linux-amd64.tar.gz is this release's firmware built for a PC, for the emulator (docs/emu-protocol.md). t48s-sources.tar.gz is the source that goes with these binaries: Linux, busybox and the other third-party packages, with their licences (NOTICE.md). Not affiliated with or endorsed by Yealink. Use at your own risk."
+            --notes "t48s-stick.zip (SIP-T48S) or t46s-stick.zip (SIP-T46S) is what a phone owner needs: unpack it onto a FAT32 USB stick, start the phone from it, and install from the phone's own screen if you want to keep it (docs/guide.md). Use a 5 V power supply of 1.5 A or more. It holds no keys and no password; SSH is off until it is turned on at the phone's screen (Settings, Access). The rest is for developers and for the updater: t48s-live.tar.gz and t46s-live.tar.gz are the same three start files for a TFTP server (docs/live-image.md); system.img, T48S-kernel.uimg and T46S-kernel.uimg are what an installed phone on the stable channel updates itself from, each phone its own model's kernel (docs/install.md); SHA256SUMS lists every file and SHA256SUMS.sig, when present, is its ML-DSA-65 signature with the release key (docs/releasing.md); rootfs.cpio.gz is the system image's files as an archive; Image-kexec (Linux 6.18) and Image-kexec-linux3.6 (the old kernel, kept as a fallback for this release only) start by kexec from Yealink's firmware; t48s-sdk.tar.gz is the app SDK (sdk/README.md); t48s-emu-linux-amd64.tar.gz and t48s-emu-linux-arm64.tar.gz are this release's firmware built for a PC, for the emulator (docs/emu-protocol.md). t48s-sources.tar.gz is the source that goes with these binaries: Linux, busybox and the other third-party packages, with their licences (NOTICE.md). Not affiliated with or endorsed by Yealink. Use at your own risk."
