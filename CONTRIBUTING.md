@@ -22,6 +22,7 @@ Pull requests are welcome, small or large, written by hand or with an AI tool. T
 3. **Pictures for anything on a screen**, before and after, from the simulator (below). For the T46S's small layout too if the change touches it.
 4. **Docs updated** in the same pull request: the page in `docs/` for that part, and [docs/status.md](docs/status.md) if what works has changed.
 5. **Tried on a phone** if it touches hardware, boot, flash or install: say what you ran and on which model. If you have no phone, say so; someone with one will try it.
+6. **Still works in the emulator** if it touches the shell, the audio service, the web setup page, SIP or libt48: every screen backend, and a new emulator level if what the emulator sees changed ([below](#the-emulator)). Say which emulator tests you ran.
 
 ## The phone and the web setup page
 
