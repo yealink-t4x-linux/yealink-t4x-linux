@@ -9,6 +9,8 @@
  *
  *   --backend    null (the default: no hardware, a timer for a clock) or alsa
  *                (the phone). --mic or --spk turn null into the file backend.
+ *                web:SOCKET, on a PC built with EMU=1: sound to and from an
+ *                emulator over that socket (docs/emu-protocol.md)
  *   --run-dir    where the two sockets go (default /run/t48-audiod):
  *                call.sock for baresip, ctl.sock for the shell
  *   --routes     a routes file to lay over the built-in table
@@ -658,7 +660,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--card") && v) card = atoi(v), i++;
 		else if (!strcmp(a, "--room") && v && sscanf(v, "%d,%d", &room_ms, &room_percent) == 2) i++;
 		else {
-			fprintf(stderr, "usage: t48-audiod [--backend null|alsa] [--mic IN.wav] [--spk OUT.wav] [--room MS,PERCENT]\n"
+			fprintf(stderr, "usage: t48-audiod [--backend null|alsa|web:SOCKET] [--mic IN.wav] [--spk OUT.wav] [--room MS,PERCENT]\n"
 				"                  [--run-dir DIR] [--routes FILE] [--card N] [--print-routes] [-v]\n"
 				"                  [--record CALL.wav] [--silent]\n");
 			return 2;
@@ -687,6 +689,10 @@ int main(int argc, char **argv)
 	}
 	else if (!strcmp(backend, "null"))
 		hw = hw_null_new(mic, spk, room_ms, room_percent);
+#ifdef T48_EMU
+	else if (!strncmp(backend, "web:", 4))
+		hw = hw_web_new(backend + 4);
+#endif
 	else
 		say("unknown backend %s", backend);
 	if (!hw)

@@ -17,7 +17,7 @@ T48_SHELL_GIT_VERSION = $(if $(T48_VERSION),$(T48_VERSION),$(shell git -C $(BR2_
 # audio service's control header comes from audiod/include
 define T48_SHELL_BUILD_CMDS
 	$(TARGET_MAKE_ENV) CFLAGS="$(TARGET_CFLAGS)" $(MAKE) -B -C $(@D) \
-		CC="$(TARGET_CC)" O=build-br LIB=$(STAGING_DIR)/usr/lib/libt48.a \
+		CC="$(TARGET_CC)" O=build-br EMU= LIB=$(STAGING_DIR)/usr/lib/libt48.a \
 		AUDIOD_INCLUDE=$(BR2_EXTERNAL_T48S_PATH)/../audiod/include \
 		T48_VERSION="$(T48_SHELL_GIT_VERSION)" \
 		build-br/t48-shell

@@ -14,6 +14,13 @@ AUDIOD_INCLUDE ?= ../audiod/include
 CFLAGS += -std=gnu99 -Wall -Wextra -Wno-format-truncation -D_GNU_SOURCE -ffunction-sections -fdata-sections -I../libt48/include -I$(AUDIOD_INCLUDE)
 LIB ?= ../libt48/$(O)/libt48.a
 SRC = main.c ui.c fit.c app.c manifest.c phone.c contacts.c sipc.c audioc.c leds.c backlight.c be_fb.c be_sim.c config.c settings.c pkg.c watch.c keytest.c dialplan.c certs.c webcert.c names.c ports.c e2ekeys.c appsip.c appmc.c
+# The emulator's screen (be_web.c, t48-sim --emu, docs/emu-protocol.md): on for a PC, never for the
+# phone (an ARM compiler, or EMU= as Buildroot passes)
+EMU ?= $(if $(filter arm-% armv%,$(shell $(CC) -dumpmachine 2>/dev/null)),,1)
+ifneq ($(EMU),)
+SRC += be_web.c
+CFLAGS += -DT48_EMU
+endif
 # what About shows; Buildroot passes it in, as its copy of the source has no git
 T48_VERSION ?= $(shell git describe --always --dirty 2>/dev/null)
 ifneq ($(T48_VERSION),)
@@ -41,7 +48,7 @@ $(LIB): FORCE
 	$(MAKE) -C ../libt48 CC="$(CC)" O=$(O)
 endif
 
-$(O)/t48-shell: $(SRC) shell.h zones.h dialplan.h certs.h webcert.h names.h $(LIB) $(O)/.test-mode
+$(O)/t48-shell: $(SRC) shell.h emu_proto.h zones.h dialplan.h certs.h webcert.h names.h $(LIB) $(O)/.test-mode
 	@mkdir -p $(O)
 	$(CC) $(CFLAGS) -Wl,--gc-sections -o $@ $(SRC) $(LIB)
 

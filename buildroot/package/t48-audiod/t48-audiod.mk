@@ -14,7 +14,7 @@ T48_AUDIOD_LICENSE_FILES = third_party/speexdsp/COPYING
 # the call stream's header lives with baresip's module in sip/modules
 define T48_AUDIOD_BUILD_CMDS
 	$(TARGET_MAKE_ENV) CFLAGS="$(TARGET_CFLAGS)" $(MAKE) -B -C $(@D) \
-		CC="$(TARGET_CC)" O=build-br \
+		CC="$(TARGET_CC)" O=build-br EMU= \
 		T48AUDIO=$(BR2_EXTERNAL_T48S_PATH)/../sip/modules/t48audio \
 		LIBT48_INCLUDE=$(BR2_EXTERNAL_T48S_PATH)/../libt48/include all
 endef

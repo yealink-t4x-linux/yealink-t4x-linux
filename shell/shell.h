@@ -69,6 +69,9 @@ struct backend {
     void (*flip_clear)(void);
 };
 extern const struct backend be_fb, be_sim;
+#ifdef T48_EMU
+extern const struct backend be_web;   /* t48-sim --emu: the emulator's screen (be_web.c, PC builds only) */
+#endif
 
 struct options {
     const char *fb;      /* framebuffer device */
@@ -91,6 +94,7 @@ struct options {
     const char *screen;  /* simulator: the screen's size, "480x272" */
     const char *model;   /* simulator: "t46s" is that phone's screen and keys: 480x272, 16 bits, upside down, no touch, soft keys */
     int no_touch;        /* simulator: a screen that takes no touches, and four soft keys under it */
+    const char *emu;     /* simulator: the emulator's screen socket (docs/emu-protocol.md), NULL: none */
 };
 extern struct options opt;
 
