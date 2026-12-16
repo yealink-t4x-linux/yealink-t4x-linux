@@ -72,7 +72,8 @@
 #define DEFAULT_SOCKET "/run/t48-sip/ctrl.sock"
 
 enum {
-	MAX_MSG = 4096,       /* longest command we accept */
+	MAX_MSG = 16384,      /* longest command we accept: a SIP request's
+				 body for an app (t48sipmsg) fits */
 	MAX_CLIENTS = 4,
 };
 
@@ -402,7 +403,7 @@ static bool handle_command(struct client *c, const char *json, size_t len)
 	struct odict *od = NULL, *out = NULL;
 	const char *cmd, *prm, *tok, *acc;
 	struct ua *ua = NULL;
-	char line[1024], m[128];
+	char *line = NULL, m[128];
 	char *data = NULL;
 	bool alive = true;
 	int err, cerr;
@@ -431,10 +432,11 @@ static bool handle_command(struct client *c, const char *json, size_t len)
 		cerr = ENOENT;
 	}
 	else {
-		re_snprintf(line, sizeof(line), "%s%s%s", cmd,
-			    prm ? " " : "", prm ? prm : "");
-		cerr = cmd_process_long(baresip_commands(), line,
-					str_len(line), &pf, ua);
+		cerr = re_sdprintf(&line, "%s%s%s", cmd, prm ? " " : "",
+				   prm ? prm : "");
+		if (!cerr)
+			cerr = cmd_process_long(baresip_commands(), line,
+						str_len(line), &pf, ua);
 		if (cerr == EAGAIN && !strcmp(cmd, "accept")) {
 			str_ncpy(later.line, line, sizeof(later.line));
 			later.ua = ua;
@@ -463,6 +465,7 @@ static bool handle_command(struct client *c, const char *json, size_t len)
 		sync_client(c);
 
  out:
+	mem_deref(line);
 	mem_deref(data);
 	mem_deref(resp);
 	mem_deref(od);

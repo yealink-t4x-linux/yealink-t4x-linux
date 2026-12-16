@@ -1,0 +1,70 @@
+Out-of-dialog NOTIFY for t48sipmsg, an app's SIP account.
+
+baresip's event socket answers every NOTIFY, and one that belongs to no
+subscription gets 481. A server that tells its terminals something with
+a NOTIFY outside any subscription is refused, and no module sees it. This adds
+uag_set_notify_handler: a handler that is offered each NOTIFY first and
+returns true for one it has answered; anything else goes on as before.
+
+SPDX-License-Identifier: BSD-3-Clause
+
+diff -u a/include/baresip.h b/include/baresip.h
+--- a/include/baresip.h
++++ b/include/baresip.h
+@@ -1048,6 +1048,7 @@
+ void uag_enable_sip_trace(bool enable);
+ int  uag_reset_transp(bool reg, bool reinvite);
+ void uag_set_sub_handler(sip_msg_h *subh);
++void uag_set_notify_handler(sip_msg_h *notifyh, void *arg);
+ int  uag_set_extra_params(const char *eprm);
+ int  uag_enable_transport(enum sip_transp tp, bool en);
+ struct ua   *uag_find(const struct pl *cuser);
+diff -u a/src/core.h b/src/core.h
+--- a/src/core.h
++++ b/src/core.h
+@@ -393,6 +393,8 @@
+ 	uint32_t transports;           /**< Supported transports mask       */
+ 	bool delayed_close;            /**< Module will close SIP stack     */
+ 	sip_msg_h *subh;               /**< Subscribe handler               */
++	sip_msg_h *notifyh;            /**< NOTIFY handler, before others   */
++	void *notifyarg;               /**< NOTIFY handler argument         */
+ 	ua_exit_h *exith;              /**< UA Exit handler                 */
+ 	bool nodial;                   /**< Prevent outgoing calls          */
+ 	void *arg;                     /**< UA Exit handler argument        */
+diff -u a/src/uag.c b/src/uag.c
+--- a/src/uag.c
++++ b/src/uag.c
+@@ -203,6 +203,12 @@
+ 	struct ua *ua;
+ 
+ 	(void)arg;
++
++	/* a module's NOTIFY handler sees each NOTIFY first: one that is
++	 * no subscription's would otherwise be refused with 481 */
++	if (uag.notifyh && !pl_strcmp(&msg->met, "NOTIFY") &&
++	    uag.notifyh(msg, uag.notifyarg))
++		return true;
+ 
+ 	if (pl_strcmp(&msg->met, "OPTIONS") &&
+ 	    pl_strcmp(&msg->met, "REFER"))
+@@ -1206,6 +1212,20 @@
+ void uag_set_sub_handler(sip_msg_h *subh)
+ {
+ 	uag.subh = subh;
++}
++
++
++/**
++ * Set a handler that is offered each incoming NOTIFY before anything
++ * else; it returns true for one it has answered
++ *
++ * @param notifyh NOTIFY handler, or NULL for none
++ * @param arg     Handler argument
++ */
++void uag_set_notify_handler(sip_msg_h *notifyh, void *arg)
++{
++	uag.notifyh = notifyh;
++	uag.notifyarg = arg;
+ }
+ 
+ 

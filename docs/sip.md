@@ -27,6 +27,7 @@ Issue [#25](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/25). D
 | `t48g726` | ours: G.726-32, which baresip lacks: ADPCM at 32 kbit/s, RFC 3551 packing, a dynamic payload type ([Codecs](#codecs)) |
 | `opus`, `g711`, `libg722` | codecs: Opus, G.711 (PCMU, PCMA) and G.722 ([Codecs](#codecs)). Neither Opus nor G.722 is inside baresip: `opus` wraps [libopus](https://opus-codec.org) 1.6.1 (BSD-3-Clause), built fixed point; `libg722` wraps sippy's [libg722](https://github.com/sippy/libg722) (two C files, BSD-2-Clause and public domain) |
 | `t48mcast` | ours: push-to-talk audio over IP multicast, one group at a time ([Multicast audio](#multicast-audio)) |
+| `t48sipmsg` | ours: accounts that belong to an app, NOTIFYs to them, and requests from them ([An app's accounts](#an-apps-accounts)) |
 | `auresamp` | converts the 16 kHz device audio to and from 8 kHz for G.711 |
 | `t48audio` | ours: the call stream to the audio service (see below) |
 | `aufile`, `ausine` | WAV file and tone audio, for tests |
@@ -348,6 +349,25 @@ Commands, over t48ctrl:
 Events are MODULE events, `t48mcast,WHAT,DETAIL`: `joined,ADDR:PORT`, `left,ADDR:PORT`, `talk,on` and `talk,off`, `rx,start,SSRC,FROM` when a stream starts coming in and `rx,stop` 300 ms after it stops, `paused` and `resumed` around calls, and `error,WHY`.
 
 Packets are 20 ms. What comes in goes through a jitter buffer of 40 to 200 ms, and the decoder starts again when the sender changes. The config's `t48mcast_ttl` (1 by default: the local network), `t48mcast_player` and `t48mcast_source` (t48audio's by default) set the rest. `sip/test/mcast-test.sh` runs two baresips against each other: G.726 both ways, half duplex, a G.711 stream from Python, and a call pausing it.
+
+## An app's accounts
+
+An app may have SIP accounts of its own ([app-protocol.md](app-protocol.md)), to stand in for a terminal of some other system. `t48sipmsg` keeps them for the shell. Each is an ordinary baresip account marked `;t48app=APPID`, so it is told apart from the owner's and from another app's, and lives only while its app runs: the shell adds it when the app asks and clears the app's accounts when it ends, which unregisters them.
+
+- **NOTIFY.** A server may tell its terminals something with a NOTIFY outside any dialog, with no subscription; baresip refuses those (481). One to an app's account is answered 200 by `t48sipmsg` and passed on as an event, through a hook it sets with `uag_set_notify_handler` ([`baresip-0004`](../sip/patches/baresip-0004-notify-hook.patch)). One from anywhere but the account's server is refused 403, one with no Event 489. NOTIFYs to the owner's accounts, and those in a dialog, go to baresip as before.
+- **Requests.** An app's account can send a NOTIFY, MESSAGE, INFO, OPTIONS or PUBLISH outside a dialog, with the app's own headers and body, and answers a challenge with the account's password. `t48sipmsg` writes the Content-Length. Up to 8 kB.
+
+| Command | Does |
+|---|---|
+| `sipacct_add APPID LINE` | adds and registers an account; LINE as in baresip's accounts file. Answers its address of record. Refused: an address already in use (the owner's, or the app's own twice), a bad app id, a line that marks itself |
+| `sipacct_del AOR` | removes one of an app's accounts |
+| `sipacct_clear APPID` | removes all of the app's accounts |
+| `sipacct_list [APPID]` | one line each: the address and `registered` or `unregistered` |
+| `sipreq TOKEN AOR METHOD URI` | then a newline, header lines, an empty line and the body: sends it from that account |
+
+The answer to a refusal says why. Events are MODULE events: `t48sipmsg,notify,AOR,EVENT,CONTENT-TYPE,BODY` (the body last, as it may hold commas and newlines; up to 3 kB), `t48sipmsg,toolarge,AOR,EVENT` for a bigger one, and `t48sipmsg,response,TOKEN,CODE,REASON` with a request's final answer (CODE 0: not sent, REASON why). t48ctrl takes commands of up to 16 kB for these. `sip/test/sipmsg-test.sh` tests it against a server in Python: two accounts registering with a password, NOTIFYs passed on whole, requests answered after a challenge, and the owner's account untouched.
+
+Removing an account while baresip runs ends that account's voicemail subscription, keepalives and session timers, and nobody else's.
 
 ## Audio: the boundary with the audio service
 

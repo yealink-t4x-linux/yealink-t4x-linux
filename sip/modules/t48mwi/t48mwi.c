@@ -131,7 +131,11 @@ static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 			mem_deref(s);
 		break;
 	case BEVENT_SHUTDOWN:
-		list_flush(&subl);
+		/* one account is going (ua_destroy; each in turn at exit) */
+		if (ua)
+			mem_deref(sub_find(ua));
+		else
+			list_flush(&subl);
 		break;
 	default:
 		break;
