@@ -261,6 +261,9 @@ enum {
     T48_EV_FLIPPED,    /* a t48_flip() is on the screen. frame: the screen's refreshes, counted; time_us: when */
     T48_EV_CALL,       /* level 7: state 1, a call is ringing (t48_call_number, t48_call_name); 0, it has gone */
     T48_EV_PORT,       /* level 8: a serial port came (state 1) or went (state 0). id: the port's (t48_ports) */
+    T48_EV_ACCOUNT,    /* level 11: one of the app's SIP accounts changed. id: its slot, state: T48_ACCOUNT_* */
+    T48_EV_SIP_NOTIFY, /* level 11: a NOTIFY came to one of them. id: its slot; t48_sip_notify(ev) */
+    T48_EV_SIP_RESPONSE, /* level 11: a request's final answer. id: its token, state: the status (0 not sent); t48_sip_reason(ev) */
 };
 
 typedef struct t48_event {
@@ -492,6 +495,57 @@ int t48_ports(const t48_port **list);    /* how many are plugged in, and the lis
 /* The port, open and the app's own; or -1 and errno: ENODEV it has gone, EACCES
  * no "serial" permission, EIO it would not open, ENOSYS an older shell. */
 int t48_port_open(int id);
+
+/* ---------- the app's own SIP accounts (level 11) ----------
+ *
+ * For an app whose manifest has the "sip" permission
+ * (docs/app-protocol.md#sip-accounts). Up to T48_APP_ACCOUNTS accounts of its
+ * own, numbered by the app, registered while it runs and gone when it ends.
+ * The phone never uses them for its own calls or shows them.
+ *
+ *     t48_account a = {.user = "1001", .domain = "pbx.example.org", .password = pw};
+ *     t48_account_set(0, &a);                // T48_EV_ACCOUNT follows as it registers
+ *     t48_sip_request(0, "MESSAGE", "sip:desk@pbx.example.org",
+ *                     "Content-Type: text/plain\r\n", "Hello");   // T48_EV_SIP_RESPONSE with the answer
+ *
+ * A NOTIFY to one of them outside a call is answered by the phone and comes
+ * as T48_EV_SIP_NOTIFY: t48_sip_notify(ev) has its Event, Content-Type and
+ * body. Strings must not hold ; < > " or spaces: such an account is refused
+ * (T48_ACCOUNT_REFUSED, and t48_account_why says why). These go on while the
+ * app is off the screen; a frozen app finds what came waiting for it. */
+typedef struct t48_account {
+    const char *user, *domain;      /* sip:user@domain; domain is host or host:port */
+    const char *auth_user;          /* NULL: user */
+    const char *password;           /* NULL: none */
+    const char *proxy;              /* an outbound proxy: host, host:port, or a sip: or sips: URI; NULL: none */
+    const char *codecs;             /* baresip's names, commas between: "G726-32/8000/1,PCMU/8000/1"; NULL: the phone's */
+    int transport;                  /* T48_TRANSPORT_UDP (0), TCP or TLS */
+    int regint;                     /* seconds between registrations, 60 to 86400; 0: 600 */
+} t48_account;
+
+typedef struct t48_notify {
+    int slot;                       /* the account it came to */
+    char event[64];                 /* its Event header */
+    char content_type[64];          /* its Content-Type, "" if none */
+    const char *body;               /* zero-terminated, len bytes before that */
+    size_t len;
+} t48_notify;
+
+int t48_sip_ok(void);                             /* 1: this shell offers SIP accounts (it may refuse this app) */
+void t48_account_set(int slot, const t48_account *a);   /* register it with these details; NULL: remove it */
+int t48_account_state(int slot);                  /* T48_ACCOUNT_*, as the shell last said */
+const char *t48_account_aor(int slot);            /* "sip:user@domain", "" if none */
+const char *t48_account_why(int slot);            /* FAILED: the server's answer; REFUSED: why; else "" */
+/* Send a request from an account: NOTIFY, MESSAGE, INFO, OPTIONS or PUBLISH.
+ * headers: "Name: value" lines, each ending CRLF (no Content-Length); body may
+ * be NULL. Returns its token, which T48_EV_SIP_RESPONSE gives back, or -1 if
+ * it is too big or the shell is older. */
+int t48_sip_request(int slot, const char *method, const char *uri, const char *headers, const char *body);
+/* The NOTIFY a T48_EV_SIP_NOTIFY is about; NULL for any other event. Good
+ * until sixteen more have come. */
+const t48_notify *t48_sip_notify(const t48_event *ev);
+/* the reason phrase of a T48_EV_SIP_RESPONSE, or why it was not sent; good until sixteen more */
+const char *t48_sip_reason(const t48_event *ev);
 
 /* Other rates and stereo, in whole numbers and cheaply: 44100 or 48000 stereo
  * to the phone's format costs under 1% of its processor. Down, each output

@@ -30,6 +30,8 @@
  *    followed by t48pq's refusal of its server (a MODULE event,
  *    "t48pq,refused,<group>") if that is why: a shell that starts after the
  *    refusal still says so.
+ *  - An event of an account that belongs to an app (t48sipmsg) says
+ *    whose, "app":"APPID", live and caught up.
  *  - A command may name an account, "account":"sip:user@domain". It is then
  *    run for that account: "dial" calls out from it. Without one baresip
  *    picks, which with a single account is that account.
@@ -72,8 +74,9 @@
 #define DEFAULT_SOCKET "/run/t48-sip/ctrl.sock"
 
 enum {
-	MAX_MSG = 16384,      /* longest command we accept: a SIP request's
-				 body for an app (t48sipmsg) fits */
+	MAX_MSG = 32768,      /* longest command we accept: a SIP request
+				 of 8 kB for an app (t48sipmsg) fits, even
+				 with every character escaped in JSON */
 	MAX_CLIENTS = 4,
 };
 
@@ -280,6 +283,22 @@ static int add_call(struct odict *od, const struct call *call)
 }
 
 
+/* An account that belongs to an app (;t48app=APPID, t48sipmsg): its events
+ * say whose, as "app", so the shell gives them to the app and keeps them
+ * out of the owner's screens */
+static int add_app(struct odict *od, const struct ua *ua)
+{
+	struct sip_addr *laddr = ua ? account_laddr(ua_account(ua)) : NULL;
+	char id[65];
+	struct pl v;
+
+	if (!laddr || msg_param_decode(&laddr->params, "t48app", &v))
+		return 0;
+	pl_strcpy(&v, id, sizeof(id));
+	return odict_entry_add(od, "app", ODICT_STRING, id);
+}
+
+
 /* ---------- how things stand, for a client that has just arrived ---------- */
 
 static bool sync_one(struct client *c, struct ua *ua, struct call *call,
@@ -298,6 +317,7 @@ static bool sync_one(struct client *c, struct ua *ua, struct call *call,
 	err |= odict_entry_add(od, "type", ODICT_STRING, type);
 	err |= odict_entry_add(od, "accountaor", ODICT_STRING,
 			       account_aor(ua_account(ua)));
+	err |= add_app(od, ua);
 	if (call) {
 		const struct sdp_media *m =
 			stream_sdpmedia(audio_strm(call_audio(call)));
@@ -352,6 +372,7 @@ static bool sync_one(struct client *c, struct ua *ua, struct call *call,
 					       "MODULE");
 			err |= odict_entry_add(od, "accountaor", ODICT_STRING,
 					       account_aor(ua_account(ua)));
+			err |= add_app(od, ua);
 			err |= odict_entry_add(od, "param", ODICT_STRING,
 					       w->pq);
 			alive = err ? true : client_send(c, od);
@@ -675,6 +696,7 @@ static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 		return;
 	if (odict_entry_add(od, "event", ODICT_BOOL, true) ||
 	    bevent_odict_encode(od, event) ||
+	    add_app(od, bevent_get_ua(event)) ||
 	    (bevent_get_call(event) && ev != BEVENT_CALL_CLOSED &&
 	     add_call(od, bevent_get_call(event))) ||
 	    (ev == BEVENT_REGISTER_OK &&

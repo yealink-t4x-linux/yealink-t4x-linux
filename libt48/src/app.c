@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* libt48, the app side of the app protocol (docs/app-protocol.md): the socket
- * to the shell, the shared screen buffer, events and timers, and serial ports
- * (level 8), which come over the socket as open files. */
+ * to the shell, the shared screen buffer, events and timers, serial ports
+ * (level 8), which come over the socket as open files, and the app's own SIP
+ * accounts (level 11). */
 #include <errno.h>
 #include <poll.h>
 #include <stddef.h>
@@ -125,7 +126,7 @@ long long t48_now_us(void)
 
 static void send_msg(int type, const void *payload, size_t len)
 {
-    unsigned char b[160];   /* the longest is a lamp pattern of 32 keys */
+    unsigned char b[sizeof(struct t48_msg_hdr) + sizeof(struct t48_msg_sip_request) + T48_SIP_REQUEST_MAX];   /* the longest */
     struct t48_msg_hdr h = {(uint16_t)type, (uint16_t)len};
     if (sock < 0 || closed || len > sizeof b - sizeof h) return;
     memcpy(b, &h, sizeof h);
@@ -205,6 +206,147 @@ static void port_msg(const unsigned char *p, t48_event *ev)
     ev->type = T48_EV_PORT;
     ev->id = m.id;
     ev->state = m.present;
+}
+
+/* ---------- the app's own SIP accounts (level 11) ---------- */
+
+static struct { int state; char aor[128], why[64]; } accounts[T48_APP_ACCOUNTS];
+#define NKEPT 16   /* NOTIFYs and answers kept for t48_sip_notify and t48_sip_reason */
+static t48_notify kept_notify[NKEPT];
+static char *kept_body[NKEPT];
+static char kept_reason[NKEPT][64];
+static unsigned kept_n, kept_r;
+static uint32_t sip_token;
+
+int t48_sip_ok(void) { return shell_api >= 11; }
+
+static void copy(char *out, size_t n, const char *in) { snprintf(out, n, "%s", in ? in : ""); }
+
+void t48_account_set(int slot, const t48_account *a)
+{
+    struct t48_msg_account m;
+    if (slot < 0 || slot >= T48_APP_ACCOUNTS || shell_api < 11) return;
+    memset(&m, 0, sizeof m);
+    m.slot = (uint8_t)slot;
+    if (a) {
+        m.on = 1;
+        m.transport = (uint8_t)a->transport;
+        m.regint = a->regint > 0 ? (uint32_t)a->regint : 0;
+        /* too long for the message: refused by the shell rather than cut short and wrong */
+        if ((a->user && strlen(a->user) >= sizeof m.user) || (a->domain && strlen(a->domain) >= sizeof m.domain) ||
+            (a->auth_user && strlen(a->auth_user) >= sizeof m.auth_user) ||
+            (a->password && strlen(a->password) >= sizeof m.password) ||
+            (a->proxy && strlen(a->proxy) >= sizeof m.proxy) || (a->codecs && strlen(a->codecs) >= sizeof m.codecs)) {
+            copy(m.user, sizeof m.user, "\"too long\"");
+        } else {
+            copy(m.user, sizeof m.user, a->user);
+            copy(m.domain, sizeof m.domain, a->domain);
+            copy(m.auth_user, sizeof m.auth_user, a->auth_user);
+            copy(m.password, sizeof m.password, a->password);
+            copy(m.proxy, sizeof m.proxy, a->proxy);
+            copy(m.codecs, sizeof m.codecs, a->codecs);
+        }
+    }
+    send_msg(T48_MSG_ACCOUNT, &m, sizeof m);
+}
+
+int t48_account_state(int slot) { return slot >= 0 && slot < T48_APP_ACCOUNTS ? accounts[slot].state : T48_ACCOUNT_OFF; }
+const char *t48_account_aor(int slot) { return slot >= 0 && slot < T48_APP_ACCOUNTS ? accounts[slot].aor : ""; }
+const char *t48_account_why(int slot) { return slot >= 0 && slot < T48_APP_ACCOUNTS ? accounts[slot].why : ""; }
+
+int t48_sip_request(int slot, const char *method, const char *uri, const char *headers, const char *body)
+{
+    struct t48_msg_sip_request r;
+    static unsigned char b[sizeof r + T48_SIP_REQUEST_MAX];
+    size_t hl = headers ? strlen(headers) : 0, bl = body ? strlen(body) : 0;
+
+    if (shell_api < 11 || slot < 0 || slot >= T48_APP_ACCOUNTS || !method || !uri || hl + bl > T48_SIP_REQUEST_MAX ||
+        strlen(method) >= sizeof r.method || strlen(uri) >= sizeof r.uri)
+        return -1;
+    memset(&r, 0, sizeof r);
+    r.slot = (uint8_t)slot;
+    r.headers_len = (uint16_t)hl;
+    r.body_len = (uint16_t)bl;
+    if (++sip_token > 0x7fffffff) sip_token = 1;
+    r.token = sip_token;
+    copy(r.method, sizeof r.method, method);
+    copy(r.uri, sizeof r.uri, uri);
+    memcpy(b, &r, sizeof r);
+    if (hl) memcpy(b + sizeof r, headers, hl);
+    if (bl) memcpy(b + sizeof r + hl, body, bl);
+    send_msg(T48_MSG_SIP_REQUEST, b, sizeof r + hl + bl);
+    return (int)r.token;
+}
+
+const t48_notify *t48_sip_notify(const t48_event *ev)
+{
+    if (!ev || ev->type != T48_EV_SIP_NOTIFY || ev->key < 0 || ev->key >= NKEPT) return NULL;
+    return &kept_notify[ev->key];
+}
+
+const char *t48_sip_reason(const t48_event *ev)
+{
+    if (!ev || ev->type != T48_EV_SIP_RESPONSE || ev->key < 0 || ev->key >= NKEPT) return "";
+    return kept_reason[ev->key];
+}
+
+/* 0 for a slot we have not got: not reported */
+static int account_msg(const unsigned char *p, t48_event *ev)
+{
+    struct t48_msg_account_state m;
+    memcpy(&m, p, sizeof m);
+    m.aor[sizeof m.aor - 1] = m.why[sizeof m.why - 1] = 0;
+    memset(ev, 0, sizeof *ev);
+    if (m.slot >= T48_APP_ACCOUNTS) return 0;
+    accounts[m.slot].state = m.state;
+    copy(accounts[m.slot].aor, sizeof accounts[m.slot].aor, m.aor);
+    copy(accounts[m.slot].why, sizeof accounts[m.slot].why, m.why);
+    ev->type = T48_EV_ACCOUNT;
+    ev->id = m.slot;
+    ev->state = m.state;
+    return 1;
+}
+
+/* 0 if it cannot be kept (no memory): not reported */
+static int notify_msg(const unsigned char *p, size_t len, t48_event *ev)
+{
+    struct t48_msg_sip_notify m;
+    memcpy(&m, p, sizeof m);
+    size_t bl = m.body_len;
+    if (bl > len - sizeof m) bl = len - sizeof m;
+    unsigned k = kept_n++ % NKEPT;
+    char *body = malloc(bl + 1);
+    if (!body) return 0;
+    memcpy(body, p + sizeof m, bl);
+    body[bl] = 0;
+    free(kept_body[k]);
+    kept_body[k] = body;
+    t48_notify *n = &kept_notify[k];
+    n->slot = m.slot;
+    memcpy(n->event, m.event, sizeof n->event);
+    memcpy(n->content_type, m.content_type, sizeof n->content_type);
+    n->event[sizeof n->event - 1] = n->content_type[sizeof n->content_type - 1] = 0;
+    n->body = body;
+    n->len = bl;
+    memset(ev, 0, sizeof *ev);
+    ev->type = T48_EV_SIP_NOTIFY;
+    ev->id = m.slot;
+    ev->key = (int)k;
+    return 1;
+}
+
+static void response_msg(const unsigned char *p, t48_event *ev)
+{
+    struct t48_msg_sip_response m;
+    memcpy(&m, p, sizeof m);
+    unsigned k = kept_r++ % NKEPT;
+    memcpy(kept_reason[k], m.reason, sizeof kept_reason[k]);
+    kept_reason[k][sizeof kept_reason[k] - 1] = 0;
+    memset(ev, 0, sizeof *ev);
+    ev->type = T48_EV_SIP_RESPONSE;
+    ev->id = (int)m.token;
+    ev->state = m.code;
+    ev->key = (int)k;
 }
 
 /* take one whole message out of rx: 1 and its type, payload and length, or 0 */
@@ -388,7 +530,7 @@ static unsigned queue_at, queue_n;
 /* turn the next message in rx into an event: 1 if there was one worth reporting */
 static int rx_event(t48_event *ev)
 {
-    unsigned char p[512];
+    unsigned char p[sizeof(struct t48_msg_sip_notify) + T48_SIP_NOTIFY_MAX];   /* the longest */
     size_t len;
     int type;
 
@@ -432,6 +574,9 @@ static int rx_event(t48_event *ev)
             return 1;
         }
         if (type == T48_MSG_PORT && len >= sizeof(struct t48_msg_port)) { port_msg(p, ev); return 1; }
+        if (type == T48_MSG_ACCOUNT_STATE && len >= sizeof(struct t48_msg_account_state)) { if (account_msg(p, ev)) return 1; continue; }
+        if (type == T48_MSG_SIP_NOTIFY && len >= sizeof(struct t48_msg_sip_notify)) { if (notify_msg(p, len, ev)) return 1; continue; }
+        if (type == T48_MSG_SIP_RESPONSE && len >= sizeof(struct t48_msg_sip_response)) { response_msg(p, ev); return 1; }
         if (type == T48_MSG_PORT_OPENED && len >= sizeof(struct t48_msg_port_opened)) {
             /* not asked for, or after its asker gave up: the port is not wanted */
             struct t48_msg_port_opened o;

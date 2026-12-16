@@ -358,6 +358,16 @@ void sipc_readable(void);
 void sipc_cmd(const char *command, const char *params);
 /* the same, for one account ("sip:user@domain"): the call goes out from it */
 void sipc_cmd_from(const char *account, const char *command, const char *params);
+/* the same, with shown in the log in place of params (NULL: nothing) */
+void sipc_cmd_log(const char *account, const char *command, const char *params, const char *shown);
+
+/* the running app's own SIP accounts (appsip.c, API level 11, "sip") */
+void appsip_account(const struct t48_msg_account *a);
+void appsip_request(const struct t48_msg_sip_request *r, const char *headers, const char *body);
+int appsip_event(const char *type, const char *json, const char *end);   /* 1: an app's event, taken */
+int appsip_response(const char *token, int ok, const char *data);         /* 1: the answer to one of ours */
+void appsip_link(int up);                    /* baresip's control socket came or went */
+void appsip_gone(void);                      /* the app has ended: its accounts go */
 
 /* the audio service's control socket (audioc.c) */
 void audioc_init(const char *socket_path);
@@ -530,6 +540,7 @@ int app_takes_calls(void);                 /* ...and shows incoming calls itself
 int app_volume_keys(void);                 /* the app in front holds its own volume and has the volume keys (level 10) */
 int app_volume_for(int shared);            /* the Apps volume to play at: the app's own while it holds one, else shared */
 void app_call_notify(int ringing, const char *number, const char *name);   /* CALL to the app */
+void app_send(int type, const void *payload, size_t len);   /* a message to the app, whatever its state */
 void app_sound_link(void);                 /* the audio service is there (again): hand it the app's ring */
 int app_flip(void);                        /* the flip buffer the app last asked for, -1: it draws by DAMAGE */
 void app_flip_show(void);                  /* put that buffer on the screen (again) */

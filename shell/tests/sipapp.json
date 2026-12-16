@@ -1,0 +1,11 @@
+{
+  "id": "sipapp",
+  "name": "SIP accounts",
+  "version": "0.1.0",
+  "description": "Has SIP accounts of its own, and answers their NOTIFYs (a test)",
+  "api": 11,
+  "screen": "any",
+  "exec": "sipapp",
+  "category": "Tools",
+  "permissions": ["sip"]
+}

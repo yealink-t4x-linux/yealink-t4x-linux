@@ -112,21 +112,33 @@ class Server(threading.Thread):
         return self.answers.get(cid, "no answer")
 
 
-def events(c, kind, timeout=3):
-    """t48sipmsg events of a kind (the param after "t48sipmsg,KIND,")"""
+def events(c, kind, timeout=3, whole=False):
+    """t48sipmsg events of a kind (the param after "t48sipmsg,KIND,"), or the
+    events themselves"""
     out, end = [], time.time() + timeout
     pre = "t48sipmsg,%s," % kind
     for e in list(c.events):
         if str(e.get("param", "")).startswith(pre):
-            out.append(e["param"][len(pre):])
+            out.append(e if whole else e["param"][len(pre):])
             c.events.remove(e)
     while time.time() < end and not out:
         e = c._recv_one(end - time.time())
         if e and e.get("event"):
             if str(e.get("param", "")).startswith(pre):
-                out.append(e["param"][len(pre):])
+                out.append(e if whole else e["param"][len(pre):])
             else:
                 c.events.append(e)
+    return out
+
+
+def drain(c, timeout=0.5):
+    """every event so far"""
+    end = time.time() + timeout
+    while time.time() < end:
+        e = c._recv_one(end - time.time())
+        if e and e.get("event"):
+            c.events.append(e)
+    out, c.events[:] = list(c.events), []
     return out
 
 
@@ -154,25 +166,34 @@ def main():
     check(r["ok"] and r["data"] == "sip:hs2@127.0.0.1:5090", f"add hs2: {r['data']}")
     time.sleep(1.5)
     check("hs1" in srv.contacts and "hs2" in srv.contacts, "both registered")
+    regs = {e.get("accountaor"): e.get("app") for e in drain(ph) if e.get("type") == "REGISTER_OK"}
+    check(regs.get("sip:hs1@127.0.0.1:5090") == "headset" and regs.get("sip:hs2@127.0.0.1:5090") == "headset" and
+          regs.get("sip:alice@127.0.0.1:5090") is None, f"their events say whose they are ({regs})")
+    late = Ctrl("late", f"{d}/phone/run/ctrl.sock")
+    late.events = []
+    caught = {e.get("accountaor"): e.get("app") for e in drain(late) if e.get("type") == "REGISTER_OK"}
+    check(caught.get("sip:hs1@127.0.0.1:5090") == "headset" and caught.get("sip:alice@127.0.0.1:5090", "x") is None,
+          "and so do a new client's caught-up ones; the owner's say nothing")
     check(any(u == "hs1" and a for u, _, a in srv.registers), "hs1 registered with its password")
     r = ph.cmd("sipacct_list", "headset")
     check(r["data"].count("registered") == 2 and "unregistered" not in r["data"], "sipacct_list: both registered")
     r = ph.cmd("sipacct_add", "headset " + line % "hs1")
-    check("already an account" in r["data"], "the same account twice is refused")
+    check(not r["ok"] and "already an account" in r["data"], "the same account twice is refused")
     r = ph.cmd("sipacct_add", "other <sip:alice@127.0.0.1:5090>;regint=0")
-    check("already an account" in r["data"], "the owner's account is refused")
+    check(not r["ok"] and "already an account" in r["data"], "the owner's account is refused")
     r = ph.cmd("sipacct_add", "Bad/Id " + line % "hs3")
-    check("not an app id" in r["data"], "a bad app id is refused")
+    check(not r["ok"] and "not an app id" in r["data"], "a bad app id is refused")
     r = ph.cmd("sipacct_add", "headset " + (line % "hs3") + ";t48app=other")
-    check("not an account line" in r["data"], "a line that names an app itself is refused")
+    check(not r["ok"] and "not an account line" in r["data"], "a line that names an app itself is refused")
 
     print("== NOTIFY from the server")
     body = '<?xml version="1.0"?>\r\n<info xmlns="urn:test">\r\n<item>3</item>, with a comma\r\n</info>\r\n'
     ans = srv.notify("hs2", "test-info", body)
     check(ans.startswith("SIP/2.0 200"), f"hs2's NOTIFY answered 200 ({ans})")
-    ev = events(ph, "notify")
-    want = "sip:hs2@127.0.0.1:5090,test-info,application/test+xml," + body
-    check(ev == [want], "passed on: account, event, type and the whole body")
+    ev = events(ph, "notify", whole=True)
+    want = "t48sipmsg,notify,sip:hs2@127.0.0.1:5090,test-info,application/test+xml," + body
+    check([e["param"] for e in ev] == [want], "passed on: account, event, type and the whole body")
+    check([e.get("app") for e in ev] == ["headset"], "for the app whose account it is")
     ans = srv.notify("alice", "test-info", body)
     # baresip's own answer: no Subscription-State, no subscription
     check(ans.startswith("SIP/2.0 4"), f"the owner's account: refused as before ({ans})")
@@ -197,9 +218,9 @@ def main():
               "and the body, with its own Content-Length")
         check("hs1@" in h["from"][0], "from the app's account")
     r = ph.cmd("sipreq", "t2 sip:hs1@127.0.0.1:5090 INVITE sip:server@127.0.0.1:5090\n\n")
-    check("not allowed" in r["data"], "INVITE is not for sipreq")
+    check(not r["ok"] and "not allowed" in r["data"], "INVITE is not for sipreq")
     r = ph.cmd("sipreq", "t3 sip:alice@127.0.0.1:5090 MESSAGE sip:server@127.0.0.1:5090\n\nhi")
-    check("no app account" in r["data"], "the owner's account cannot send")
+    check(not r["ok"] and "no app account" in r["data"], "the owner's account cannot send")
     # bigger than t48ctrl took before (1 kB a command, 4 kB a message)
     big = "x" * 6000
     r = ph.cmd("sipreq", "t4 sip:hs1@127.0.0.1:5090 MESSAGE sip:server@127.0.0.1:5090\n"
@@ -210,11 +231,11 @@ def main():
           "a 6000-byte body goes whole")
     r = ph.cmd("sipreq", "t5 sip:hs1@127.0.0.1:5090 MESSAGE sip:server@127.0.0.1:5090\n"
                "Content-Type: text/plain\n\n" + "x" * 9000)
-    check(r["data"] == "too big", "more than 8 kB is refused")
+    check(not r["ok"] and r["data"] == "too big", "more than 8 kB is refused")
 
     print("== the app ends")
     r = ph.cmd("sipacct_del", "sip:alice@127.0.0.1:5090")
-    check("no app account" in r["data"], "sipacct_del will not take the owner's account")
+    check(not r["ok"] and "no app account" in r["data"], "sipacct_del will not take the owner's account")
     n = len(srv.registers)
     ph.cmd("sipacct_clear", "headset")
     time.sleep(1.5)
@@ -224,6 +245,14 @@ def main():
     check(r["data"] == "", "none left")
     r = ph.cmd("reginfo")
     check("alice" in r["data"] and "OK" in r["data"], "the owner's account is still registered")
+    # without an app's id, every app's go: the shell starting again does that
+    ph.cmd("sipacct_add", "headset " + line % "hs1")
+    ph.cmd("sipacct_add", "other " + line % "hs3")
+    r = ph.cmd("sipacct_clear")
+    r = ph.cmd("sipacct_list")
+    check(r["ok"] and r["data"] == "", "sipacct_clear without an app clears every app's")
+    r = ph.cmd("reginfo")
+    check("alice" in r["data"] and "OK" in r["data"], "and not the owner's")
     srv.contacts.pop("hs2", None)
 
     print("failures: %d" % fails)
