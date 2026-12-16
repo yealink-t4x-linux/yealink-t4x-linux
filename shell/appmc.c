@@ -9,7 +9,10 @@
  *    while it talks;
  *  - the app leaving the front stops talking and leaves the group, and
  *    coming back joins it again; the app ending leaves it for good;
- *  - 224.0.0.0/24, the local network's own groups, are refused.
+ *  - 224.0.0.0/24, the local network's own groups, are refused;
+ *  - while in the group, its sound is on the loudspeaker, or the handset
+ *    while lifted (as the app's own call is), and lifting the handset does
+ *    not open the phone's screen.
  * t48mcast's events become MCAST_STATE. */
 #include <arpa/inet.h>
 #include <stdio.h>
@@ -45,7 +48,13 @@ static void tell(const char *reason)
     app_send(T48_MSG_MCAST_STATE, &m, sizeof m);
 }
 
-static void lamp(void) { phone_app_talk(M.talking); }
+/* the Mute lamp while it talks; and while it is in the group, not paused, the sound
+ * routed as the app's call would be */
+static void lamp(void)
+{
+    phone_app_talk(M.talking);
+    phone_app_mcast(M.want && M.joined && !M.call_paused);
+}
 
 static void join_now(void)
 {

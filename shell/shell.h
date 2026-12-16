@@ -386,6 +386,7 @@ int appmc_response(const char *token, int ok, const char *data);         /* 1: t
 void appmc_link(int up);
 void appmc_gone(void);
 void phone_app_talk(int on);                 /* the app talks to its group: the Mute lamp */
+void phone_app_mcast(int on);                /* the app is in a group: its sound on the loudspeaker or handset */
 int app_call_route(void);                    /* where the app's call is heard now: T48AC_ROUTE_* */
 
 /* the audio service's control socket (audioc.c) */

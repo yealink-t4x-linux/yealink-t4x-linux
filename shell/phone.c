@@ -99,6 +99,7 @@ static struct {
     char ring_file[300];       /* and its custom sound */
     int muted;
     int app_talk;              /* the app in front talks to its multicast group (appmc.c) */
+    int app_mcast;             /* the app in front is in a multicast group, not paused: its sound is on P.route */
     int keypad;                /* in a call: the tone keypad is showing */
     int xfer;                  /* in a call: typing a number to transfer to */
     char note[64];             /* a line for the call screen: "Transfer failed" */
@@ -782,7 +783,7 @@ void phone_app_call_route(int r)
         if (!P.app_call) return;
         P.app_call = 0;
         if (P.muted) { P.muted = 0; audioc_mute(0); }
-        if (P.st == PH_IDLE) set_route(T48AC_ROUTE_NONE);
+        if (P.st == PH_IDLE) set_route(P.app_mcast ? app_call_route() : T48AC_ROUTE_NONE);
     } else {
         P.app_call = 1;
         if (r != P.route) set_route(r);
@@ -975,6 +976,18 @@ static void other_closed(void)
     memset(&P.o, 0, sizeof P.o);
     P.o_st = O_NONE;
     P.consult = 0;
+}
+
+/* The app in front is in a multicast group (appmc.c), or no longer: heard where
+ * its call would be (app_call_route), unless a call has the sound: the owner's,
+ * or the app's own, which pause the group anyway */
+void phone_app_mcast(int on)
+{
+    if (P.app_mcast == !!on) return;
+    P.app_mcast = !!on;
+    if (P.st != PH_IDLE || P.app_call) return;
+    set_route(on ? app_call_route() : T48AC_ROUTE_NONE);
+    update_lamps();
 }
 
 /* The Mute lamp is lit while the app in front sends the microphone to its
@@ -1808,9 +1821,11 @@ void phone_hook(int off_hook)
 {
     P.hook_off = off_hook;
     logmsg("phone: handset %s", off_hook ? "lifted" : "down");
-    if (P.app_call && P.st == PH_IDLE) {
-        /* the app's call: lifted, it moves to the handset; put down, back to the loudspeaker */
-        appsip_route();
+    if ((P.app_call || P.app_mcast) && P.st == PH_IDLE) {
+        /* the app's call or its group: lifted, it moves to the handset; put down, back to the
+         * loudspeaker. The phone's own screen does not take over. */
+        if (P.app_call) appsip_route();
+        else { set_route(app_call_route()); update_lamps(); }
         return;
     }
     if (off_hook) {
@@ -1895,7 +1910,7 @@ void phone_tick(long long now)
     if (!P.settled && now >= P.started + SETTLE_MS) {
         P.settled = 1;
         /* sound left switched on by a shell that died, and no call to go with it, the phone's or an app's */
-        if (P.st == PH_IDLE && !P.app_call && P.route != T48AC_ROUTE_NONE) { set_route(T48AC_ROUTE_NONE); update_lamps(); }
+        if (P.st == PH_IDLE && !P.app_call && !P.app_mcast && P.route != T48AC_ROUTE_NONE) { set_route(T48AC_ROUTE_NONE); update_lamps(); }
     }
     if (P.st == PH_INCALL) {
         long long s = (now - P.c.t_established) / 1000;

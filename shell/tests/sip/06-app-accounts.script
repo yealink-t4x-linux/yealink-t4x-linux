@@ -98,10 +98,21 @@ key ok
 waitframe 3000
 expect app
 waitlog sipapp: call idle from 0, sip:800@pbx.example.org, 0 Not in front
-# multicast: heard at once, talking only just after a press, the Mute lamp lit while it talks
+# multicast: heard at once on the loudspeaker, talking only just after a press, the Mute lamp lit while it talks
+expectstate route none
 key 7
 waitlog sip: > mcjoin 239.1.2.3:5004 G726-32 115
 waitlog sipapp: multicast listening
+waitstate route speaker 1000
+expectstate lamp.speaker on
+# the handset lifted takes it, and the phone's screen does not; put down, back to the loudspeaker
+hook off
+waitstate route handset 1000
+expect app
+expectstate phone idle
+hook on
+waitstate route speaker 1000
+expect app
 key 8
 waitlog sip: > mctalk on
 waitlog sipapp: multicast talking
@@ -126,10 +137,12 @@ waitlog sipapp: multicast talking
 run sh -c "echo mcpause > simdata/sip.sock.cmd"
 waitlog sipapp: multicast paused
 expectstate lamp.mute off
+expectstate route none
 key 8
 waitlog sipapp: multicast paused because In a call
 run sh -c "echo mcresume > simdata/sip.sock.cmd"
 waitlog sipapp: multicast listening
+waitstate route speaker 1000
 # the local network's own groups are refused; the group it is in carries on
 key 0
 waitlog app sipapp: multicast 224.0.0.5:5004 refused: Bad group
@@ -143,6 +156,7 @@ waitlog sip: > mctalk off
 waitlog sip: > mcleave
 waitscreen launcher 2000
 expectstate lamp.mute off
+expectstate route none
 key ok
 waitframe 3000
 expect app
@@ -152,6 +166,7 @@ waitlog sipapp: multicast listening
 key 9
 waitlog sip: > mcleave
 waitlog sipapp: multicast off
+waitstate route none 1000
 key 7
 waitlog sipapp: multicast listening
 # hs2 again with a password its server refuses: the app is told, the owner's account is not touched
