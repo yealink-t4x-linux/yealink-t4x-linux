@@ -414,7 +414,11 @@ static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 		mem_deref(ka_find(ua));
 		break;
 	case BEVENT_SHUTDOWN:
-		list_flush(&kal);
+		/* one account is going (ua_destroy; each in turn at exit) */
+		if (ua)
+			mem_deref(ka_find(ua));
+		else
+			list_flush(&kal);
 		break;
 	default:
 		break;

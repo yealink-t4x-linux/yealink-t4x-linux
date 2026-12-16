@@ -447,10 +447,6 @@ static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 		tmr_start(&mc.call_tmr, 0, call_check, NULL);
 		break;
 
-	case BEVENT_SHUTDOWN:
-		leave();
-		break;
-
 	default:
 		break;
 	}

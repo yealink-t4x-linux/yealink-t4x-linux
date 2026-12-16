@@ -315,7 +315,18 @@ static void event_handler(enum bevent_ev ev, struct bevent *event, void *arg)
 	(void)arg;
 
 	if (ev == BEVENT_SHUTDOWN) {
-		list_flush(&stl);
+		/* one account is going (ua_destroy): its calls go with it,
+		 * without CALL_CLOSED. Every account, at exit. */
+		struct ua *ua = bevent_get_ua(event);
+		struct le *le = list_head(&stl);
+
+		while (le) {
+			struct st *st = le->data;
+
+			le = le->next;
+			if (!ua || call_get_ua(st->call) == ua)
+				mem_deref(st);
+		}
 		return;
 	}
 	if (!call)
