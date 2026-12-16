@@ -1880,8 +1880,8 @@ void phone_tick(long long now)
     if (P.vol_until && now >= P.vol_until) { P.vol_until = 0; changed(); }
     if (!P.settled && now >= P.started + SETTLE_MS) {
         P.settled = 1;
-        /* sound left switched on by a shell that died, and no call to go with it */
-        if (P.st == PH_IDLE && P.route != T48AC_ROUTE_NONE) { set_route(T48AC_ROUTE_NONE); update_lamps(); }
+        /* sound left switched on by a shell that died, and no call to go with it, the phone's or an app's */
+        if (P.st == PH_IDLE && !P.app_call && P.route != T48AC_ROUTE_NONE) { set_route(T48AC_ROUTE_NONE); update_lamps(); }
     }
     if (P.st == PH_INCALL) {
         long long s = (now - P.c.t_established) / 1000;
