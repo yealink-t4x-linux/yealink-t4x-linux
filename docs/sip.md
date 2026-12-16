@@ -326,6 +326,7 @@ The catch: ctrl_tcp only listens on TCP, so any local program, including an app 
 - **Which account:** a command may carry `"account":"sip:user@domain"` and is then run for that account, so `dial` calls out from it. Every event already says which account it is about (`accountaor`).
 - **`joincalls <call-id> <call-id>`** is ours: it connects the two people we are talking to with each other and takes us out (an attended transfer, REFER with Replaces). The first call is the one sent away, the second where it is sent.
 - **`redirect <call-id> <target>`** is ours: a call that is still ringing is answered with 302 Moved Temporarily and the target as its Contact, for call forwarding. A target with no `sip:` and no `@` is a number at the account's server.
+- **An app's account** ([below](#an-apps-accounts)): its events, live and caught up, carry `"app":"APPID"`.
 - `MWI_NOTIFY` events (from `t48mwi`) carry the server's message-summary text in `param`.
 - **End to end** ([e2e.md](e2e.md#events-and-commands)): call events, live and caught up, carry `e2e` (classic, e2e or verified) once the call's DTLS is up, `sas` once both phones have the code, `sasfail` why there is none, and `keychanged`. `t48e2e`'s own MODULE events say each change as it happens, and `e2e_confirm <call-id>` confirms the code. `e2e_keys`, `e2e_identity` and `e2e_forget <aor>|all` are the list and the forgetting for the phone's screens and the web setup page.
 - Live call events carry `secure` too, as it stands then, so the shell need not count on `CALL_MENC` coming first.
@@ -361,11 +362,11 @@ An app may have SIP accounts of its own ([app-protocol.md](app-protocol.md)), to
 |---|---|
 | `sipacct_add APPID LINE` | adds and registers an account; LINE as in baresip's accounts file. Answers its address of record. Refused: an address already in use (the owner's, or the app's own twice), a bad app id, a line that marks itself |
 | `sipacct_del AOR` | removes one of an app's accounts |
-| `sipacct_clear APPID` | removes all of the app's accounts |
+| `sipacct_clear [APPID]` | removes all of the app's accounts; without APPID, every app's, as the shell does when it connects |
 | `sipacct_list [APPID]` | one line each: the address and `registered` or `unregistered` |
 | `sipreq TOKEN AOR METHOD URI` | then a newline, header lines, an empty line and the body: sends it from that account |
 
-The answer to a refusal says why. Events are MODULE events: `t48sipmsg,notify,AOR,EVENT,CONTENT-TYPE,BODY` (the body last, as it may hold commas and newlines; up to 3 kB), `t48sipmsg,toolarge,AOR,EVENT` for a bigger one, and `t48sipmsg,response,TOKEN,CODE,REASON` with a request's final answer (CODE 0: not sent, REASON why). t48ctrl takes commands of up to 16 kB for these. `sip/test/sipmsg-test.sh` tests it against a server in Python: two accounts registering with a password, NOTIFYs passed on whole, requests answered after a challenge, and the owner's account untouched.
+Refusals answer `"ok":false` with the reason. Every event of an app's account carries `"app":"APPID"` (t48ctrl, below), so the shell gives it to the app and keeps it out of the owner's screens. Events are MODULE events: `t48sipmsg,notify,AOR,EVENT,CONTENT-TYPE,BODY` (the body last, as it may hold commas and newlines; up to 3 kB), `t48sipmsg,toolarge,AOR,EVENT` for a bigger one, and `t48sipmsg,response,TOKEN,CODE,REASON` with a request's final answer (CODE 0: not sent, REASON why). t48ctrl takes commands of up to 32 kB for these. `sip/test/sipmsg-test.sh` tests it against a server in Python: two accounts registering with a password, NOTIFYs passed on whole, requests answered after a challenge, and the owner's account untouched.
 
 Removing an account while baresip runs ends that account's voicemail subscription, keepalives and session timers, and nobody else's.
 

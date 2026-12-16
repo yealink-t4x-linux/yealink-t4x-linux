@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * The T48 app protocol, API level 9: what goes over the socket between the
+ * The T48 app protocol, API level 11: what goes over the socket between the
  * shell and an app. The written description is docs/app-protocol.md; this
  * header is the same thing for C programs.
  *
@@ -28,8 +28,11 @@
  * socket), for an app with the "serial" permission.
  * 9 added modules, which only the manifest and the environment describe.
  * 10 added the app's own volume: VOLUME, and VOLUP and VOLDOWN as KEY to an app
- * that has sent it. An older shell skips VOLUME and keeps the volume keys. */
-#define T48_API_LEVEL 10
+ * that has sent it. An older shell skips VOLUME and keeps the volume keys.
+ * 11 added the app's own SIP accounts (ACCOUNT, ACCOUNT_STATE), the NOTIFYs
+ * sent to them (SIP_NOTIFY) and requests sent from them (SIP_REQUEST,
+ * SIP_RESPONSE), for an app with the "sip" permission. */
+#define T48_API_LEVEL 11
 #define T48_API_MODULES 9   /* the level a module needs ("module_of" in its manifest): older shells refuse it */
 
 /* The shell starts the app with these in its environment. */
@@ -65,6 +68,9 @@ struct t48_msg_hdr {
 #define T48_MSG_CALL 12     /* level 7: struct t48_msg_call: a call is ringing, or has gone (to an app that sent CALLS 1) */
 #define T48_MSG_PORT 13         /* level 8: struct t48_msg_port: a serial port came or went */
 #define T48_MSG_PORT_OPENED 14  /* level 8: struct t48_msg_port_opened, the answer to PORT_OPEN; the port with it */
+#define T48_MSG_ACCOUNT_STATE 15  /* level 11: struct t48_msg_account_state: one of the app's accounts changed */
+#define T48_MSG_SIP_NOTIFY 16     /* level 11: struct t48_msg_sip_notify, then the body: a NOTIFY to one of them */
+#define T48_MSG_SIP_RESPONSE 17   /* level 11: struct t48_msg_sip_response: the answer to a SIP_REQUEST */
 
 /* app to shell */
 #define T48_MSG_READY 0x81   /* struct t48_msg_ready; the answer to START */
@@ -81,6 +87,8 @@ struct t48_msg_hdr {
 #define T48_MSG_CALL_DO 0x8b       /* level 7: struct t48_msg_call_do: answer or reject the ringing call, ring or not */
 #define T48_MSG_PORT_OPEN 0x8c     /* level 8: struct t48_msg_port_open: give me this serial port */
 #define T48_MSG_VOLUME 0x8d        /* level 10: struct t48_msg_volume: play my sound at this volume */
+#define T48_MSG_ACCOUNT 0x8e       /* level 11: struct t48_msg_account: register one of my accounts, or remove it */
+#define T48_MSG_SIP_REQUEST 0x8f   /* level 11: struct t48_msg_sip_request, then headers and body: send it from my account */
 
 #define T48_FORMAT_XRGB8888 0  /* one 32-bit word per pixel, 0x00RRGGBB */
 
@@ -429,6 +437,92 @@ struct t48_msg_call_do {
 struct t48_msg_volume {
     uint8_t level;        /* 0 to T48_VOLUME_MAX */
     uint8_t pad[3];
+};
+
+/* The app's own SIP accounts (level 11), for an app whose manifest has the
+ * "sip" permission. Its accounts are its own and nobody else's: they
+ * register while the app runs, and the shell removes them, which unregisters
+ * them, when it ends. Nothing else of the phone uses them, and they never
+ * appear in its screens. They are numbered 0 to T48_APP_ACCOUNTS - 1 by the
+ * app. ACCOUNT with on 1 registers one, or registers it again with new
+ * details; with on 0 it is removed. ACCOUNT_STATE follows each change, and
+ * says why when the account was refused. Text fields are zero-terminated;
+ * none may hold ; < > " or spaces, as baresip's accounts have no quoting.
+ *
+ * A NOTIFY that comes to one of them outside a call, from its server (a
+ * server telling its terminals something without a subscription), is
+ * answered 200 by the phone and sent on as SIP_NOTIFY, with its Event, its
+ * Content-Type and its body, up to T48_SIP_NOTIFY_MAX bytes. A bigger one is
+ * answered and not sent on. The app sends a request outside a call from one
+ * of them with SIP_REQUEST: NOTIFY, MESSAGE, INFO, OPTIONS or PUBLISH, with
+ * its own header lines ("Name: value", each ending CRLF; no Content-Length,
+ * the phone adds it) and body, up to T48_SIP_REQUEST_MAX bytes together. The
+ * phone answers a challenge with the account's password. SIP_RESPONSE gives
+ * the final answer, with the app's token; code 0 says it was not sent, and
+ * the reason says why. These carry on while the app is off the screen. */
+#define T48_APP_ACCOUNTS 8
+#define T48_SIP_NOTIFY_MAX 3072
+#define T48_SIP_REQUEST_MAX 8192
+
+#define T48_TRANSPORT_UDP 0
+#define T48_TRANSPORT_TCP 1
+#define T48_TRANSPORT_TLS 2
+
+struct t48_msg_account {
+    uint8_t slot;          /* 0 to T48_APP_ACCOUNTS - 1 */
+    uint8_t on;            /* 1: register it, with these details; 0: remove it (only slot is read) */
+    uint8_t transport;     /* T48_TRANSPORT_* */
+    uint8_t pad;
+    uint32_t regint;       /* seconds between registrations, 60 to 86400; 0: 600 */
+    char user[64];         /* the user part of its address, sip:user@domain */
+    char domain[64];       /* the server: host, or host:port */
+    char auth_user[64];    /* who it authenticates as; "": user */
+    char password[64];
+    char proxy[128];       /* an outbound proxy: host, host:port, or a sip: or sips: URI; "": none */
+    char codecs[64];       /* the codecs it offers, by baresip's names, commas between
+                            * ("G726-32/8000/1,PCMU/8000/1"); "": the phone's */
+};
+
+#define T48_ACCOUNT_OFF 0          /* removed, or not yet asked for */
+#define T48_ACCOUNT_REGISTERING 1
+#define T48_ACCOUNT_REGISTERED 2
+#define T48_ACCOUNT_FAILED 3       /* its server refused it, or did not answer; it tries again */
+#define T48_ACCOUNT_REFUSED 4      /* not taken: the details, the permission, or no SIP service. why says */
+
+struct t48_msg_account_state {
+    uint8_t slot;
+    uint8_t state;         /* T48_ACCOUNT_* */
+    uint8_t pad[2];
+    char aor[128];         /* its address: "sip:user@domain" */
+    char why[64];          /* FAILED: the server's answer, "401 Unauthorized"; REFUSED: why */
+};
+
+struct t48_msg_sip_notify {
+    uint8_t slot;          /* the account it came to */
+    uint8_t pad;
+    uint16_t body_len;     /* the body's bytes, after this struct */
+    char event[64];        /* its Event header: "presence;id=2" */
+    char content_type[64]; /* its Content-Type; "" if none */
+    /* char body[body_len], not zero-terminated */
+};
+
+struct t48_msg_sip_request {
+    uint8_t slot;          /* the account it goes from */
+    uint8_t pad;
+    uint16_t headers_len;  /* bytes of header lines after this struct */
+    uint16_t body_len;     /* bytes of body after them */
+    uint16_t pad2;
+    uint32_t token;        /* the app's own: SIP_RESPONSE gives it back */
+    char method[16];       /* "NOTIFY", "MESSAGE", "INFO", "OPTIONS" or "PUBLISH" */
+    char uri[128];         /* where it goes: "sip:server@example.org" */
+    /* char headers[headers_len], char body[body_len] */
+};
+
+struct t48_msg_sip_response {
+    uint32_t token;
+    uint16_t code;         /* the final answer's status; 0: not sent */
+    uint16_t pad;
+    char reason[64];       /* its reason phrase, or why it was not sent */
 };
 
 struct t48_msg_rect {

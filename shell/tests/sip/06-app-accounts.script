@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# An app's own SIP accounts (API level 11, the sip permission), with
+# tests/small/fakesip.py for baresip: registered while the app runs, NOTIFYs to
+# them passed to it, its requests sent from them, all gone when it ends; the
+# owner's account and screens untouched throughout. tests/sipapp.c logs what
+# it gets.
+wait 300
+waitstate reg ok 3000
+# anything an app left behind is cleared when the shell connects
+run grep -q "sip: > sipacct_clear$" sim.log
+run mkdir -p simdata/installed && cp -r extra/sipapp extra/nosipapp simdata/installed/
+key ok
+expect launcher
+# Clock, Crasher, No SIP accounts, SIP accounts
+key right
+key right
+key right
+key ok
+waitframe 3000
+expect app
+expectstate appid sipapp
+waitlog sipapp: sip accounts offered: yes
+waitlog sipapp: account 1 registered sip:hs2@pbx.example.org
+run grep -q "sipapp: account 0 registered sip:hs1@pbx.example.org" sim.log
+# ; < > " and spaces cannot be put in an accounts line
+run grep -q "sipapp: account 2 refused .*because Bad user" sim.log
+# the line baresip is given, and no password in the log
+run grep -qx "sipapp <sip:hs1@pbx.example.org;transport=udp>;auth_pass=Secret-one;regint=120;answermode=manual;mwi=no;dtmfmode=rtpevent;audio_codecs=G726-32/8000/1,PCMU/8000/1" simdata/sip.sock.accounts
+run sh -c "! grep -q Secret- sim.log"
+expectstate reg ok
+# a NOTIFY from their server reaches the app whole, and its answer goes from the same account
+run sh -c "echo appnotify sip:hs2@pbx.example.org test-info application/test+xml '<info><item>3</item>, with a comma</info>' > simdata/sip.sock.cmd"
+waitlog sipapp: notify to 1, event test-info, type application/test+xml, 41 bytes: <info><item>3</item>, with a comma</info>
+waitlog sipapp: answer to 1: 202 Accepted
+run grep -q "^a1 sip:hs2@pbx.example.org NOTIFY sip:server@pbx.example.org$" simdata/sip.sock.requests
+run grep -q "^Event: test-status" simdata/sip.sock.requests
+run grep -q "^<status>got test-info</status>$" simdata/sip.sock.requests
+# one to an account that is not its own is not passed on
+run sh -c "echo appnotify sip:nobody@pbx.example.org test-info text/plain hello > simdata/sip.sock.cmd"
+wait 300
+run sh -c "! grep -q 'notify to .*hello' sim.log"
+# a call to its account never rings the phone: turned away busy
+run sh -c "echo appcall sip:hs1@pbx.example.org > simdata/sip.sock.cmd"
+waitlog app sipapp: a call to sip:hs1@pbx.example.org turned away: apps take no calls
+waitlog sip: > hangup call-
+expectstate phone idle
+expect app
+# a request from an account it has not got
+key 3
+waitlog sipapp: answer to 2: 0 No such account
+# hs2 again with a password its server refuses: the app is told, the owner's account is not touched
+key 2
+waitlog sip: > sipacct_del sip:hs2@pbx.example.org
+waitlog sipapp: account 1 failed sip:hs2@pbx.example.org because 401 Unauthorized
+expectstate reg ok
+# removed
+key 1
+waitlog sip: > sipacct_del sip:hs2@pbx.example.org
+waitlog sipapp: account 1 off
+# closed: its accounts go with it
+key x
+waitlog sip: > sipacct_clear sipapp
+waitscreen launcher 2000
+expectstate reg ok
+# the same app without the permission: refused, and told so
+key left
+key ok
+waitframe 3000
+expect app
+expectstate appid nosipapp
+waitlog app nosipapp asked for a SIP account without the sip permission: refused
+waitlog nosipapp: account 0 refused because Not permitted
+run sh -c "! grep -q 'sip: > sipacct_add nosipapp' sim.log"
+key x
+waitscreen launcher 2000
+quit

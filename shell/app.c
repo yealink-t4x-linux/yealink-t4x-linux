@@ -15,7 +15,10 @@
  *
  * Serial ports (level 8): an app with the "serial" permission is told which USB
  * serial ports are plugged in, and is passed the one it asks for, opened by the
- * shell (ports.c), over its socket. */
+ * shell (ports.c), over its socket.
+ *
+ * SIP accounts (level 11): an app with the "sip" permission has
+ * SIP accounts of its own, kept by appsip.c, which go when it does. */
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -68,6 +71,7 @@ static struct {
     int calls;                /* it shows incoming calls itself (CALLS 1) */
     int volume;               /* level 10: its own volume (VOLUME), -1: it has not sent one, and the owner's Apps volume applies */
     int serial;               /* 1: it may have serial ports (level 8, the "serial" permission); 2: it asked without, and the log says so */
+    int sip;                  /* 1: it may have SIP accounts (level 11, the "sip" permission); 2: it asked without, and the log says so */
     long long ports_next;     /* ms: the next look for serial ports; 0: not looking (no permission, or below level 8) */
     uint32_t *flip_map;       /* the flip buffers, where the shell copies them; NULL: the screen shows them itself */
     int flip_count;
@@ -77,7 +81,7 @@ static struct {
     int flip_wait;            /* the buffer whose FLIPPED is owed, -1: none */
     long long flip_due;       /* microseconds: when a copied flip is shown, or when we stop waiting for the screen */
     unsigned flip_frame;
-    unsigned char rx[1024];
+    unsigned char rx[sizeof(struct t48_msg_hdr) + sizeof(struct t48_msg_sip_request) + T48_SIP_REQUEST_MAX];   /* the longest message */
     size_t rx_n;
 } app = {.sock = -1, .sound_fd = -1, .mic_fd = -1, .volume = -1};
 static int volume_told = -1;   /* the Apps volume the audio service was last given from here, -1: none */
@@ -323,7 +327,7 @@ static void misbehaved(const char *why)
 
 static void send_msg(int type, const void *payload, size_t len)
 {
-    unsigned char b[300];
+    unsigned char b[sizeof(struct t48_msg_hdr) + sizeof(struct t48_msg_sip_notify) + T48_SIP_NOTIFY_MAX];   /* the longest */
     struct t48_msg_hdr h = {(uint16_t)type, (uint16_t)len};
     if (app.state == APP_NONE || app.sock < 0 || len > sizeof b - sizeof h) return;
     memcpy(b, &h, sizeof h);
@@ -335,6 +339,8 @@ static void send_msg(int type, const void *payload, size_t len)
     if (k >= 0 || errno == EAGAIN || errno == EWOULDBLOCK) misbehaved("Not responding");
     /* any other error: the app has gone, and SIGCHLD will tell us */
 }
+
+void app_send(int type, const void *payload, size_t len) { send_msg(type, payload, len); }
 
 /* send_msg with an open file passed alongside (SCM_RIGHTS); fd -1: none */
 static void send_msg_fd(int type, const void *payload, size_t len, int fd)
@@ -406,6 +412,18 @@ static void port_open(const struct t48_msg_port_open *o)
     r.result = (uint16_t)result;
     send_msg_fd(T48_MSG_PORT_OPENED, &r, sizeof r, fd);
     if (fd >= 0) close(fd);   /* the app's copy is the port now */
+}
+
+/* ---------- SIP accounts (level 11) ---------- */
+
+/* May the app have SIP accounts? With the permission, and only one that knows
+ * level 11. In front or not: its accounts are its own while it runs. */
+static int sip_ok(void)
+{
+    if (app.sip == 1 && app.api >= 11) return 1;
+    if (app.sip == 0) logmsg("app %s asked for a SIP account without the sip permission: refused", app.id);
+    if (app.sip != 1) app.sip = 2;
+    return 0;
 }
 
 /* ---------- flipping ---------- */
@@ -582,6 +600,7 @@ int app_launch(const struct manifest *m)
     app.mic_fd = mic_fd;       /* ours stays open too */
     app.mic_told = -1;
     app.serial = manifest_may(m, "serial");
+    app.sip = manifest_may(m, "sip");
     ports_untell();
     app.state = APP_STARTING;
     app.pid = pid;
@@ -824,6 +843,29 @@ void app_readable(void)
             struct t48_msg_port_open o;
             memcpy(&o, p, sizeof o);
             port_open(&o);
+        } else if ((h.type == T48_MSG_ACCOUNT && h.len >= sizeof(struct t48_msg_account)) ||
+                   (h.type == T48_MSG_SIP_REQUEST && h.len >= sizeof(struct t48_msg_sip_request))) {
+            if (!sip_ok()) {
+                /* refused, so that an app waiting for the answer is not left waiting */
+                if (h.type == T48_MSG_ACCOUNT) {
+                    struct t48_msg_account_state st = {p[0], T48_ACCOUNT_REFUSED, {0}, "", "Not permitted"};
+                    send_msg(T48_MSG_ACCOUNT_STATE, &st, sizeof st);
+                } else {
+                    struct t48_msg_sip_request r;
+                    memcpy(&r, p, sizeof r);
+                    struct t48_msg_sip_response re = {r.token, 0, 0, "Not permitted"};
+                    send_msg(T48_MSG_SIP_RESPONSE, &re, sizeof re);
+                }
+            } else if (h.type == T48_MSG_ACCOUNT) {
+                struct t48_msg_account a;
+                memcpy(&a, p, sizeof a);
+                appsip_account(&a);
+            } else {
+                struct t48_msg_sip_request r;
+                memcpy(&r, p, sizeof r);
+                if (h.len < sizeof r + (size_t)r.headers_len + r.body_len) { misbehaved("Protocol error"); return; }
+                appsip_request(&r, (const char *)p + sizeof r, (const char *)p + sizeof r + r.headers_len);
+            }
         } else if (h.type == T48_MSG_PAUSED) {
             if (app.state == APP_PAUSING) freeze();
         }
@@ -908,6 +950,7 @@ void app_reaped(pid_t pid, int status)
     }
     logmsg("app %s gone: %s", app.id, reason ? reason : "closed");
     leds_app_release(~0u);
+    appsip_gone();   /* its accounts unregister */
     snprintf(name, sizeof name, "%s", app.name);
     if (app.sock >= 0) close(app.sock);
     munmap(app.buf, app.bytes);

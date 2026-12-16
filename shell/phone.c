@@ -958,6 +958,7 @@ static void other_closed(void)
 
 void phone_sip_link(int up)
 {
+    appsip_link(up);
     if (!up) {
         for (int i = 0; i < MAX_ACCTS; i++) { A[i].reg = REG_NONE; A[i].msgs = 0; }
         if (P.st == PH_OUTGOING || P.st == PH_INCOMING || P.st == PH_INCALL) {
@@ -974,6 +975,7 @@ void phone_sip_link(int up)
 
 void phone_sip_response(const char *token, int ok, const char *data)
 {
+    if (appsip_response(token, ok, data)) return;   /* the app's accounts and requests */
     /* the Remembered keys page asks t48e2e for its list and this phone's fingerprint */
     if (!strcmp(token, "e2e_keys") || !strcmp(token, "e2e_identity") ||
         !strcmp(token, "e2e_forget"))
@@ -1026,6 +1028,8 @@ void phone_sip_event(const char *type, const char *j, const char *e)
     double secs = 0;
     int sync = t48_json_true(t48_json_get(j, e, "sync"), e);
 
+    /* an app's account ("app"), or its request's answer: never the phone's */
+    if (appsip_event(type, j, e)) return;
     t48_json_str(t48_json_get(j, e, "param"), e, param, sizeof param);
     t48_json_str(t48_json_get(j, e, "accountaor"), e, aor, sizeof aor);
     int acct = acct_by_aor(aor);

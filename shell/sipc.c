@@ -61,9 +61,17 @@ void sipc_tick(long long now)
     if (fd < 0 && path && now >= retry_at) try_connect(now);
 }
 
+/* v as the inside of a JSON string, at out + k; never past n - 8. Line ends and
+ * tabs are escaped (an app's request has them); anything else unprintable is
+ * left out. */
 static size_t json_quote(char *out, size_t n, size_t k, const char *v)
 {
     for (const char *p = v; *p && k < n - 8; p++) {
+        if (*p == '\n' || *p == '\r' || *p == '\t') {
+            out[k++] = '\\';
+            out[k++] = *p == '\n' ? 'n' : *p == '\r' ? 'r' : 't';
+            continue;
+        }
         if (*p == '"' || *p == '\\') out[k++] = '\\';
         if ((unsigned char)*p >= 32) out[k++] = *p;
     }
@@ -71,30 +79,39 @@ static size_t json_quote(char *out, size_t n, size_t k, const char *v)
 }
 
 /* Send a command. The token comes back with the answer: we use the command's
- * own name, which is all phone_sip_response() needs to know. */
-void sipc_cmd_from(const char *account, const char *command, const char *params)
+ * own name, which is all phone_sip_response() needs to know. The log has
+ * shown in place of the parameters (an account's password is not for it). */
+void sipc_cmd_log(const char *account, const char *command, const char *params, const char *shown)
 {
-    char json[700], msg[740];
+    size_t n = 200 + strlen(command) * 2 + (params ? strlen(params) * 2 : 0) + (account ? strlen(account) * 2 : 0);
+    char *json = malloc(n), *msg = malloc(n + 16);
     size_t k;
 
-    if (fd < 0) return;
-    k = (size_t)snprintf(json, sizeof json, "{\"command\":\"%s\",\"token\":\"%s\"", command, command);
+    if (fd < 0 || !json || !msg) { free(json); free(msg); return; }
+    k = (size_t)snprintf(json, n, "{\"command\":\"%s\",\"token\":\"%s\"", command, command);
     if (params) {
-        k += (size_t)snprintf(json + k, sizeof json - k, ",\"params\":\"");
-        k = json_quote(json, sizeof json - 200, k, params);
+        k += (size_t)snprintf(json + k, n - k, ",\"params\":\"");
+        k = json_quote(json, n, k, params);
         json[k++] = '"';
     }
     if (account && account[0]) {
-        k += (size_t)snprintf(json + k, sizeof json - k, ",\"account\":\"");
-        k = json_quote(json, sizeof json, k, account);
+        k += (size_t)snprintf(json + k, n - k, ",\"account\":\"");
+        k = json_quote(json, n, k, account);
         json[k++] = '"';
     }
     json[k++] = '}';
     json[k] = 0;
-    int n = snprintf(msg, sizeof msg, "%zu:%s,", k, json);
-    logmsg("sip: > %s%s%s%s%s", command, params ? " " : "", params ? params : "", account && account[0] ? " from " : "",
+    int m = snprintf(msg, n + 16, "%zu:%s,", k, json);
+    logmsg("sip: > %s%s%s%s%s", command, shown ? " " : "", shown ? shown : "", account && account[0] ? " from " : "",
            account && account[0] ? account : "");
-    if (send(fd, msg, (size_t)n, MSG_NOSIGNAL) != n) drop("cannot send");
+    if (send(fd, msg, (size_t)m, MSG_NOSIGNAL) != m) drop("cannot send");
+    free(json);
+    free(msg);
+}
+
+void sipc_cmd_from(const char *account, const char *command, const char *params)
+{
+    sipc_cmd_log(account, command, params, params);
 }
 
 void sipc_cmd(const char *command, const char *params) { sipc_cmd_from(NULL, command, params); }

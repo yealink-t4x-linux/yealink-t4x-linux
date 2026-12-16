@@ -26,6 +26,12 @@ SOCKET.cmd is done and the file removed:
     key CONTACT FP WHEN       a remembered key, as the store has it (e2e_keys); WHEN - for none
     keymany N                 N remembered keys, sip:k0@example.org to sip:k(N-1)@example.org
     keysreset                no remembered keys
+    appnotify AOR EVENT TYPE BODY...
+                              a NOTIFY to an app's account, as t48sipmsg passes it on
+    appcall AOR               a call to an app's account
+An app's accounts (t48sipmsg's sipacct_add, sipacct_del, sipacct_clear) register at once, but one
+whose line has auth_pass=wrong fails with 401; each line is written to SOCKET.accounts, and each
+sipreq to SOCKET.requests, which answers it 202 Accepted.
 The command e2e_confirm CALL-ID is answered as t48e2e does: verified,confirmed. So are
 e2e_keys, e2e_identity and e2e_forget, from what identity, key and keysreset have set."""
 import json
@@ -51,6 +57,7 @@ e2erefuse = None
 serial = 0
 keys = []       # [contact, fingerprint's first 16 hex digits, when or "-"], oldest first
 identity = ""   # this phone's identity fingerprint, or none yet
+apps = {}       # an app's account: AOR -> the app's id
 
 
 def send(c, **kw):
@@ -139,6 +146,15 @@ while True:
                     if words[1] == "refused":   # and t48e2e ends the call
                         for cid in list(calls):
                             send(c, type="CALL_CLOSED", **dict(calls.pop(cid), param="mediaenc failed"))
+                elif words and words[0] == "appnotify":
+                    aor, ev, ctype = words[1:4]
+                    body = text.rstrip("\n").split(" ", 4)[4]
+                    send(c, event=True, type="MODULE", accountaor=aor, app=apps.get(aor, "?"),
+                         param=f"t48sipmsg,notify,{aor},{ev},{ctype},{body}")
+                elif words and words[0] == "appcall":
+                    call = new_call("incoming", "2001")
+                    call.update(accountaor=words[1], app=apps.get(words[1], "?"))
+                    send(c, type="CALL_INCOMING", **call)
                 elif words and words[0] == "transfer":
                     old = list(calls)
                     call = new_call("outgoing", words[1])
@@ -164,6 +180,45 @@ while True:
                     send(c, event=True, type="MODULE", accountaor=aors[0], param=f"t48e2e,refused,{e2erefuse}")
                     send(c, response=True, ok=False, token=msg.get("token", ""), data="Permission denied")
                     e2erefuse = None
+                    continue
+                if what in ("sipacct_add", "sipacct_del", "sipacct_clear", "sipreq"):
+                    ok, data, after = True, "", []
+                    if what == "sipacct_add":
+                        app, line = arg.split(" ", 1)
+                        aor = "sip:" + line[line.index("<sip:") + 5:].split(";")[0].split(">")[0]
+                        with open(path + ".accounts", "a") as f:
+                            f.write(arg + "\n")
+                        if aor in apps or aor in aors:
+                            ok, data = False, f"already an account: {aor}"
+                        else:
+                            apps[aor] = app
+                            data = aor
+                            # as t48sipmsg: REGISTERING comes before the answer, the rest after
+                            send(c, event=True, type="REGISTERING", accountaor=aor, app=app, param="")
+                            after.append(dict(event=True, type="REGISTER_FAIL", accountaor=aor, app=app,
+                                              param="401 Unauthorized") if "auth_pass=wrong" in line else
+                                         dict(event=True, type="REGISTER_OK", accountaor=aor, app=app, param="200 OK"))
+                    elif what == "sipacct_del":
+                        if apps.pop(arg, None) is None:
+                            ok, data = False, f"no app account {arg}"
+                    elif what == "sipacct_clear":
+                        for aor in [a for a, i in apps.items() if not arg or i == arg]:
+                            del apps[aor]
+                    else:
+                        head, rest = arg.split("\n", 1)
+                        tok, aor, method, uri = head.split(" ")
+                        if aor not in apps:
+                            ok, data = False, f"no app account {aor}"
+                        else:
+                            with open(path + ".requests", "a") as f:
+                                f.write(arg + "\n----\n")
+                            after.append(dict(event=True, type="MODULE",
+                                              param=f"t48sipmsg,response,{tok},202,Accepted"))
+                    send(c, response=True, ok=ok, token=msg.get("token", ""), data=data)
+                    for e in after:
+                        send(c, **e)
+                    print(f"fakesip: {what} {arg.split(';')[0] if what == 'sipacct_add' else arg.split(chr(10))[0]}",
+                          file=sys.stderr, flush=True)
                     continue
                 if what in ("e2e_keys", "e2e_identity", "e2e_forget"):
                     ok, data = True, ""

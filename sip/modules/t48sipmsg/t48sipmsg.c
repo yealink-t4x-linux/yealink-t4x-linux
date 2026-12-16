@@ -21,8 +21,9 @@
  *   sipacct_add APPID LINE     LINE as in baresip's accounts file; answers
  *                              the account's address of record
  *   sipacct_del AOR            one of an app's accounts
- *   sipacct_clear APPID        all of the app's accounts
- *   sipacct_list APPID         one line each: AOR and whether registered
+ *   sipacct_clear [APPID]      all of the app's accounts; without APPID,
+ *                              every app's
+ *   sipacct_list [APPID]       one line each: AOR and whether registered
  *   sipreq TOKEN AOR METHOD URI, a newline, header lines, an empty line,
  *                              and the body
  * Events, MODULE with param "t48sipmsg,WHAT,...":
@@ -31,6 +32,7 @@
  *   response,TOKEN,CODE,REASON              (CODE 0: not sent, REASON why)
  *   toolarge,AOR,EVENT                      (a NOTIFY too big to pass on)
  */
+#include <stdarg.h>
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
@@ -82,6 +84,19 @@ static struct ua *app_ua(const char *aor)
 	struct pl id;
 
 	return app_of(ua, &id) ? ua : NULL;
+}
+
+
+/* A command refused: the answer says why, and is not ok (t48ctrl takes
+ * the command's error as the answer's) */
+static int refuse(struct re_printf *pf, const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	(void)re_vhprintf(fmt, ap, pf->vph, pf->arg);
+	va_end(ap);
+	return EINVAL;
 }
 
 
@@ -187,10 +202,10 @@ static int cmd_req(struct re_printf *pf, void *arg)
 	for (i = 0; i < RE_ARRAY_SIZE(methods); i++)
 		known |= !strcmp(mets, methods[i]);
 	if (!known)
-		return re_hprintf(pf, "method %s not allowed", mets);
+		return refuse(pf, "method %s not allowed", mets);
 	ua = app_ua(aors);
 	if (!ua)
-		return re_hprintf(pf, "no app account %s", aors);
+		return refuse(pf, "no app account %s", aors);
 
 	/* header lines, then an empty line, then the body */
 	rest.p = nl ? nl + 1 : "";
@@ -208,7 +223,7 @@ static int cmd_req(struct re_printf *pf, void *arg)
 		}
 	}
 	if (hdrs.l + body.l > REQ_MAX)
-		return re_hprintf(pf, "too big");
+		return refuse(pf, "too big");
 
 	/* each header line ends CRLF, whatever it came with; no
 	 * Content-Length of the app's, ours is right */
@@ -241,13 +256,13 @@ static int cmd_req(struct re_printf *pf, void *arg)
 	mem_deref(mb);
 	if (err) {
 		mem_deref(r);
-		return re_hprintf(pf, "cannot send: %m", err);
+		return refuse(pf, "cannot send: %m", err);
 	}
 	return 0;
 
  usage:
-	return re_hprintf(pf, "usage: sipreq TOKEN AOR METHOD URI\\n"
-			  "HEADERS\\n\\nBODY");
+	return refuse(pf, "usage: sipreq TOKEN AOR METHOD URI\\n"
+		      "HEADERS\\n\\nBODY");
 }
 
 
@@ -266,11 +281,11 @@ static int cmd_add(struct re_printf *pf, void *arg)
 
 	if (!carg->prm || re_regex(carg->prm, strlen(carg->prm),
 				   "[^ ]+ [~]+", &id, &line))
-		return re_hprintf(pf, "usage: sipacct_add APPID LINE");
+		return refuse(pf, "usage: sipacct_add APPID LINE");
 	if (!app_id_ok(&id))
-		return re_hprintf(pf, "not an app id: %r", &id);
+		return refuse(pf, "not an app id: %r", &id);
 	if (pl_strstr(&line, "t48app") || memchr(line.p, '\n', line.l))
-		return re_hprintf(pf, "not an account line");
+		return refuse(pf, "not an account line");
 
 	err = re_sdprintf(&buf, "%r;t48app=%r", &line, &id);
 	if (err)
@@ -278,7 +293,7 @@ static int cmd_add(struct re_printf *pf, void *arg)
 	err = ua_alloc(&ua, buf);
 	mem_deref(buf);
 	if (err)
-		return re_hprintf(pf, "not an account: %m", err);
+		return refuse(pf, "not an account: %m", err);
 
 	/* an address of record that is already in use is refused: the
 	 * owner's account, or the app's own twice */
@@ -288,7 +303,7 @@ static int cmd_add(struct re_printf *pf, void *arg)
 	if (same > 1) {
 		(void)re_hprintf(pf, "already an account: %s", aor);
 		(void)ua_destroy(ua);
-		return 0;
+		return EEXIST;
 	}
 
 	if (account_regint(ua_account(ua)))
@@ -305,8 +320,8 @@ static int cmd_del(struct re_printf *pf, void *arg)
 
 	ua = carg->prm ? app_ua(carg->prm) : NULL;
 	if (!ua)
-		return re_hprintf(pf, "no app account %s",
-				  carg->prm ? carg->prm : "");
+		return refuse(pf, "no app account %s",
+			      carg->prm ? carg->prm : "");
 	info("t48sipmsg: account %s removed\n", carg->prm);
 	(void)ua_destroy(ua);
 	return 0;
@@ -316,22 +331,25 @@ static int cmd_del(struct re_printf *pf, void *arg)
 static int cmd_clear(struct re_printf *pf, void *arg)
 {
 	const struct cmd_arg *carg = arg;
+	const char *app = str_isset(carg->prm) ? carg->prm : NULL;
 	struct pl id;
 	struct ua *ua;
 	unsigned n = 0;
 
-	if (!carg->prm)
-		return 0;
-	pl_set_str(&id, carg->prm);
-	if (!app_id_ok(&id))
-		return re_hprintf(pf, "not an app id: %s", carg->prm);
+	if (app) {
+		pl_set_str(&id, app);
+		if (!app_id_ok(&id))
+			return refuse(pf, "not an app id: %s", app);
+	}
 
-	while ((ua = uag_find_param("t48app", carg->prm)) != NULL) {
+	/* no APPID: every app's, as when the shell starts again */
+	while ((ua = uag_find_param("t48app", app)) != NULL) {
 		(void)ua_destroy(ua);
 		n++;
 	}
 	if (n)
-		info("t48sipmsg: %s: %u account(s) removed\n", carg->prm, n);
+		info("t48sipmsg: %s: %u account(s) removed\n",
+		     app ? app : "every app", n);
 	return 0;
 }
 
@@ -346,8 +364,8 @@ static int cmd_list(struct re_printf *pf, void *arg)
 	for (le = list_head(uag_list()); le; le = le->next) {
 		struct ua *ua = le->data;
 
-		if (!app_of(ua, &id) || (carg->prm && pl_strcmp(&id,
-								carg->prm)))
+		if (!app_of(ua, &id) || (str_isset(carg->prm) &&
+					  pl_strcmp(&id, carg->prm)))
 			continue;
 		err |= re_hprintf(pf, "%s %s\n", account_aor(ua_account(ua)),
 				  ua_isregistered(ua) ? "registered" :
