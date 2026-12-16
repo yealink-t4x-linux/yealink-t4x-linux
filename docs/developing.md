@@ -14,6 +14,7 @@ Where to read, by what you want to change. The owner's guide is [guide.md](guide
 | The flash: layout, what the driver will and will not write | [flash.md](flash.md), [nand.md](nand.md) |
 | Backing up from a PC, and the way back | [backup.md](backup.md) |
 | The screen: shell, launcher, apps, the simulator | [shell.md](shell.md), [app-protocol.md](app-protocol.md) |
+| The emulator's images: what they hold and how an emulator talks to them | [emu-protocol.md](emu-protocol.md) |
 | The phone: calls, accounts, contacts | [phone.md](phone.md), [sip.md](sip.md) |
 | Sound | [audio.md](audio.md), [audiod.md](audiod.md), [aec.md](aec.md) |
 | Settings and the web setup page | [settings.md](settings.md), [web.md](web.md) |
