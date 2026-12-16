@@ -26,6 +26,7 @@ Issue [#25](https://github.com/yealink-t4x-linux/yealink-t4x-linux/issues/25). D
 | `t48mwi` | ours: asks each account's server about waiting voicemail (RFC 3842) and passes the answer on as an event, for the message lamp. baresip's own `mwi` module is not built: it can spin for ever at start when an account registers before its start-up timer runs (seen against a server on the same machine), and it delays shutdown by half a second |
 | `t48g726` | ours: G.726-32, which baresip lacks: ADPCM at 32 kbit/s, RFC 3551 packing, a dynamic payload type ([Codecs](#codecs)) |
 | `opus`, `g711`, `libg722` | codecs: Opus, G.711 (PCMU, PCMA) and G.722 ([Codecs](#codecs)). Neither Opus nor G.722 is inside baresip: `opus` wraps [libopus](https://opus-codec.org) 1.6.1 (BSD-3-Clause), built fixed point; `libg722` wraps sippy's [libg722](https://github.com/sippy/libg722) (two C files, BSD-2-Clause and public domain) |
+| `t48mcast` | ours: push-to-talk audio over IP multicast, one group at a time ([Multicast audio](#multicast-audio)) |
 | `auresamp` | converts the 16 kHz device audio to and from 8 kHz for G.711 |
 | `t48audio` | ours: the call stream to the audio service (see below) |
 | `aufile`, `ausine` | WAV file and tone audio, for tests |
@@ -330,6 +331,23 @@ The catch: ctrl_tcp only listens on TCP, so any local program, including an app 
 - **Quantum-safe** ([above](#quantum-safe)): `REGISTER_OK` and call events, live and caught up, carry `tlsgroup`, the key exchange of the TLS connection the registration was answered on or the call was set up over (the INVITE in, the 2xx out), `tlsauth`, how its server proved who it is (`ML-DSA-65 under ML-DSA-87`, `RSA-2048 under ECDSA P-256`; left out when it did not), and `tlspq`, true when the connection is quantum-safe; all are left out without TLS. `t48pq`'s refusals are `MODULE` events: `t48pq,refused,<why>` when a message of the account outside a call was refused (the connection's group, `server <chain>`, or its transport), `t48pq,call_refused,<why>` for a call, with `,<caller>` after it for one that never rang, and `t48pq,limited,<why>` for an established call that cannot be held or transferred. A caught-up `REGISTER_FAIL` carries its reason and is followed by the account's last `t48pq,refused`, so a restarted shell still says why.
 
 To try it by hand: `python3 sip/test/far.py /run/t48-sip/ctrl.sock cmd reginfo`.
+
+## Multicast audio
+
+`t48mcast` listens to an RTP stream sent to an IPv4 multicast group and plays it, and on request sends the microphone to the same group: push to talk, as paging and intercom systems do, with no SIP. One group at a time, half duplex: while it talks it plays nothing, and it drops its own packets when they come back. Any codec baresip has, at 8 or 16 kHz mono: G.711, G.722, G.726-32. A call pauses it, listening and talking, and it carries on when the last call ends.
+
+Commands, over t48ctrl:
+
+| Command | Does |
+|---|---|
+| `mcjoin ADDR:PORT CODEC [PT]` | listen to that group: `mcjoin 239.1.2.3:5004 G726-32 115`. The codec by baresip's name; the payload type is needed for a codec without a fixed one. A group already joined is left first |
+| `mcleave` | leave it |
+| `mctalk on`, `mctalk off` | send the microphone to the group, or stop. Refused when no group is joined, or in a call |
+| `mcstatus` | `none`, or `ADDR:PORT CODEC PT` then `listening`, `talking` or `paused`, and `receiving` while a stream comes in |
+
+Events are MODULE events, `t48mcast,WHAT,DETAIL`: `joined,ADDR:PORT`, `left,ADDR:PORT`, `talk,on` and `talk,off`, `rx,start,SSRC,FROM` when a stream starts coming in and `rx,stop` 300 ms after it stops, `paused` and `resumed` around calls, and `error,WHY`.
+
+Packets are 20 ms. What comes in goes through a jitter buffer of 40 to 200 ms, and the decoder starts again when the sender changes. The config's `t48mcast_ttl` (1 by default: the local network), `t48mcast_player` and `t48mcast_source` (t48audio's by default) set the rest. `sip/test/mcast-test.sh` runs two baresips against each other: G.726 both ways, half duplex, a G.711 stream from Python, and a call pausing it.
 
 ## Audio: the boundary with the audio service
 
