@@ -51,6 +51,17 @@ tools/test-userenv.sh; tools/test-bootmode.sh; tools/test-live.sh
 sh tools/test-ethaddr.sh     # the MAC address from U-Boot's environment
 ```
 
+## An emulator image
+
+The emulator ([yealink-t4x-emu](https://github.com/yealink-t4x-linux/yealink-t4x-emu)) boots the firmware's own programs on a PC. CI publishes an image with each build of `main` and each release. To build one of this checkout yourself, uncommitted changes included:
+
+```
+emu/build.sh OUT             # in emu/Dockerfile's container: OUT/t48s-emu/ and OUT/t48s-emu-linux-ARCH.tar.gz
+EMU_EXAMPLES=1 emu/build.sh OUT   # with libt48's test examples (tones, lamps, mic, fliptest) as apps
+```
+
+The image is for Linux on the machine that built it: amd64, or arm64 on Apple Silicon. The first build compiles baresip, which takes a few minutes. Later builds take it from `OUT/cache` until `sip/` changes. Put `OUT/t48s-emu` in the emulator's images folder to boot it. What is inside, and how the emulator talks to it: [emu-protocol.md](emu-protocol.md).
+
 ## Tools
 
 `tools/` holds Python and shell helpers run from a Linux box on the phone's network.
