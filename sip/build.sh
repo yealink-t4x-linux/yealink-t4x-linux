@@ -120,7 +120,10 @@ OPUSHOST=; [ "$TARGET" = arm ] && OPUSHOST=--host=arm-linux-musleabi
 # linux-armv4 asks for -latomic, which the clang sysroot has no copy of; the
 # 32-bit atomics it uses are inline on ARMv6, so the flag is dropped.
 rm -rf src/$OPENSSL && tar -C src -xf "$DL/$OPENSSL.tar.gz"
-if [ "$TARGET" = arm ]; then OSSLT=linux-armv4; else OSSLT=linux-x86_64; fi
+# The host build is for the machine it runs on (x86-64, or arm64 on Apple Silicon)
+if [ "$TARGET" = arm ]; then OSSLT=linux-armv4
+elif [ "$(uname -m)" = aarch64 ]; then OSSLT=linux-aarch64
+else OSSLT=linux-x86_64; fi
 (cd src/$OPENSSL && CC="$CC" AR=$LLVM_AR RANLIB=$LLVM_RANLIB ./Configure $OSSLT \
     --prefix="$P" --libdir=lib --openssldir=/etc/ssl threads no-shared no-dso \
     no-docs no-tests no-apps no-fuzz-libfuzzer no-fuzz-afl \
