@@ -2,7 +2,7 @@
 
 Emulator level 1. This is the contract between an **emulator image** and the emulator that boots it on a PC, such as [yealink-t4x-emu](https://github.com/yealink-t4x-linux/yealink-t4x-emu). An image is the firmware's own programs built for a PC, with a screen and sound that go over Unix sockets instead of to the phone's hardware. Nothing on this page is in `system.img` or the phone's kernels.
 
-The C definitions are in [`shell/emu_proto.h`](../shell/emu_proto.h).
+The C definitions are in [`shell/emu_proto.h`](../shell/emu_proto.h). To build an image yourself, see [developing.md](developing.md#an-emulator-image). `emu/test.sh IMAGE` boots one and checks it.
 
 ## The level
 
@@ -30,7 +30,9 @@ t48s-emu/
           t48-audiod, t48-audioctl, t48-web
           sip/   baresip, t48-sip, config, licences/
   apps/   the phone's built-in apps, built for the PC
-  sdk/    app.mk, libt48's headers and libt48.a for the PC, api
+  sdk/    laid out as the app SDK is (sdk/README.md), without the phone's compiler:
+          share/t48/app.mk, share/t48/libt48/ (its source), share/t48/api,
+          bin/t48-pack, bin/t48-sim (a link to the image's)
 ```
 
 `info.json`:
@@ -42,11 +44,11 @@ t48s-emu/
 | `commit` | the firmware's full commit |
 | `built` | when, as ISO 8601 UTC |
 | `arch` | `amd64` or `arm64`: the PC it runs on |
-| `base` | the system its programs were built on, `debian-13`. The emulator runs them on the same system |
+| `base` | the system its programs were built on, `debian-13`. The emulator runs them on the same system, which needs only what `debian:trixie-slim` has: the C library, OpenSSL 3 and zlib |
 | `emu` | the emulator level |
 | `api` | the app API level ([app-protocol.md](app-protocol.md)) |
 
-`sdk/` is what an app needs to be compiled for this image, so an app installed in the emulator runs against this image's libt48 and API level. This works the same way as an app on a phone running against that phone's firmware.
+`sdk/` is what an app needs to be compiled for this image: `make T48_SDK=IMAGE/sdk O=OUT OUT/host/ID/ID` in the app's folder builds its PC program against this image's libt48, so an app installed in the emulator runs against this image's libt48 and API level. This works the same way as an app on a phone running against that phone's firmware.
 
 ## Starting it
 

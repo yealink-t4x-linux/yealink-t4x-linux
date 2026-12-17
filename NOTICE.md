@@ -46,10 +46,11 @@ They are downloaded and built by CI, not kept here. Versions are pinned in `buil
 | baresip and re (libre) | the system image | BSD-3-Clause |
 | libg722 | the system image | BSD-2-Clause and public domain |
 | libopus (Xiph.Org, Skype, Jean-Marc Valin and others) | the system image | BSD-3-Clause |
+| baresip, re, libg722, libopus and OpenSSL, built for a PC | the emulator image (`t48s-emu-linux-*.tar.gz`), in `bin/sip/baresip` | as above |
 | GCC, binutils and the other host tools | the app SDK (`t48s-sdk.tar.gz`) | GPL-3.0-or-later, GPL-2.0-or-later and others: the host manifest lists each |
 | Buildroot, which builds all of the above | not shipped | GPL-2.0-or-later |
 
-The licence texts of baresip, re, libg722, libopus and OpenSSL are also on the phone, in `/usr/share/t48/sip/licences`.
+The licence texts of baresip, re, libg722, libopus and OpenSSL are also on the phone, in `/usr/share/t48/sip/licences`, and in the emulator image, in `bin/sip/licences`. The emulator image's other programs are ours, linked to the C library, OpenSSL and zlib of the Debian system it runs on ([docs/emu-protocol.md](docs/emu-protocol.md)), which it does not include.
 
 ## Source for the binaries
 
