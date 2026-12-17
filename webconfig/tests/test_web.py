@@ -2923,6 +2923,25 @@ class Sideload(unittest.TestCase):
         self.assertEqual(b.post("/apps/sideload/confirm", {}).status, 303)
         self.assertEqual(b.flash("/apps"), (True, "Nothing is waiting to be installed: upload it again."))
 
+    def test_body_after_head(self):
+        """the body may come after the head, whole or in pieces: what an upload before left is never read as its start"""
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        demo = rbytes(package(os.path.join(self.pkgs, "d.t48app"), "demo", "2.0.0"))
+        self.assertEqual(self.upload(demo).status, 303)
+        for cut in (0, 40, 120):   # nothing with the head; the first part's header; part of the token
+            body, h = sideload_body(b.csrf, demo)
+            def late(body=body, cut=cut):
+                time.sleep(0.3)
+                yield body[:cut]
+                time.sleep(0.3)
+                yield body[cut:]
+            h["Content-Length"] = str(len(body))
+            r = b.request("POST", "/apps/sideload/upload", late(), h)
+            self.assertEqual(r.status, 303, (cut, r.body[-300:]))
+            self.assertIn("<td>Version</td><td>2.0.0</td>", b.get("/apps/sideload").body, cut)
+            self.assertEqual(rbytes(os.path.join(self.work, self.waiting()[0])), demo)
+
     def test_refusals(self):
         b, p = self.b, self.p
         p.set("access", "sideload", "on")
