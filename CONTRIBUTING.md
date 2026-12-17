@@ -22,10 +22,22 @@ Pull requests are welcome, small or large, written by hand or with an AI tool. T
 3. **Pictures for anything on a screen**, before and after, from the simulator (below). For the T46S's small layout too if the change touches it.
 4. **Docs updated** in the same pull request: the page in `docs/` for that part, and [docs/status.md](docs/status.md) if what works has changed.
 5. **Tried on a phone** if it touches hardware, boot, flash or install: say what you ran and on which model. If you have no phone, say so; someone with one will try it.
+6. **Still works in the emulator** if it touches the shell, the audio service, the web setup page, SIP or libt48: every screen backend, and a new emulator level if what the emulator sees changed ([below](#the-emulator)). Say which emulator tests you ran.
 
 ## The phone and the web setup page
 
 Every setting and every status the phone shows is also on the web setup page, with a test on each side: a screen script in `shell/tests/` and a test in `webconfig/tests/`. SSH on and off is on both. The exceptions need the phone itself, on purpose: turning the web setup page back on, firmware backup, install and restore from a USB stick, the key test, and opening an app.
+
+## The emulator
+
+The firmware's own programs also run on a PC, in the emulator ([yealink-t4x-emu](https://github.com/yealink-t4x-linux/yealink-t4x-emu)), from an emulator image that CI builds with every build of `main` and every release ([docs/emu-protocol.md](docs/emu-protocol.md)). A change to the shell, the audio service, the web setup page, SIP or libt48 must keep working there:
+
+- **Anything a person sees or presses** goes through every screen backend: `be_fb.c` (the phone), `be_sim.c` (the simulator) and `be_web.c` (the emulator). A new key needs a name in `be_web.c`'s table. A new lamp or state the phone shows needs a field in its `J` message.
+- **Hardware a PC does not have** gets a stand-in on a PC, as the audio service's null and web backends do, not a failure.
+- **The emulator protocol only grows.** A change to what the emulator sees (the screen or sound socket, the options or environment it passes, the image's layout) adds to it, raises `T48_EMU_LEVEL` in `shell/emu_proto.h` by 1, and gets a row in the levels table in [docs/emu-protocol.md](docs/emu-protocol.md).
+- **Code for the emulator alone** goes behind `#ifdef T48_EMU`, which only PC builds turn on. None of it reaches the phone.
+
+`make -C shell check` runs the emulator's tests on a PC. For a whole image: `emu/build.sh OUT` (Docker), then `emu/test.sh OUT/t48s-emu` on Linux, or in the build container as CI does ([docs/developing.md](docs/developing.md#an-emulator-image)). Say in the pull request that you ran them.
 
 ## Testing without a phone
 

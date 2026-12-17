@@ -21,7 +21,7 @@ Firmware from before level 1 has no emulator images.
 
 ## The image
 
-The firmware's CI publishes `t48s-emu-linux-amd64.tar.gz` with each build of `main` (on `system-latest`) and each `v*` release. It unpacks to one folder:
+The firmware's CI publishes `t48s-emu-linux-amd64.tar.gz` and `t48s-emu-linux-arm64.tar.gz` with each build of `main` (on `system-latest`) and each `v*` release, each built and booted on a PC of that kind. Each unpacks to one folder:
 
 ```
 t48s-emu/
