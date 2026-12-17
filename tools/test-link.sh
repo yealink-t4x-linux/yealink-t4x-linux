@@ -3,7 +3,8 @@
 # test-link.sh: the network side of a cable put back (issue #77, docs/sip.md):
 # t48-apply network and link-up, and the udhcpc script, on any PC, no root.
 # ifconfig, route, ntpd, pidof, killall, udhcpc and t48-apply sip are
-# stand-ins that keep a log. No waits: each step is one run of a script.
+# stand-ins that keep a log. Each step is one run of a script; the waits are for
+# what the scripts start in the background (udhcpc, t48-apply sip).
 #   link-up keeps the address while DHCP asks and names it in the kick file;
 #   the same address back leaves baresip alone, a new one restarts it; a
 #   lease that really ends, or a kick naming another address, takes the
@@ -58,6 +59,8 @@ count() { grep -c "^$1" "$L" || true; }
 # udhcpc is started in the background and t48-apply does not wait for it:
 # wait for its line (the event), giving up after 5 s
 started() { i=0; until [ "$(count udhcpc)" -ge "$1" ] || [ $i -ge 100 ]; do sleep 0.05; i=$((i + 1)); done; }
+# the udhcpc script starts t48-apply sip in the background: up to 2 s for it to have run N times
+restarted() { i=0; until [ "$(count "t48-apply sip")" -ge "$1" ] || [ $i -ge 40 ]; do sleep 0.05; i=$((i + 1)); done; }
 
 # the cable back, same network
 echo 10.0.0.5 > "$T/addr"
@@ -88,6 +91,7 @@ apply link-up
 started 2
 dhcp deconfig
 ip=192.168.7.20 router=192.168.7.1 dhcp bound
+restarted 1
 [ "$(count "t48-apply sip")" = 1 ] && [ "$(cat "$T/addr")" = 192.168.7.20 ] || fail "new network: new address, baresip restarted"
 pass "another network: its address, baresip started again"
 

@@ -2285,6 +2285,7 @@ void sideload_upload(struct req *r)
     static char first[8192];
     size_t have = r->blen < sizeof first - 1 ? r->blen : sizeof first - 1;
     memcpy(first, r->body, have);
+    first[have] = 0;   /* searched as a string: nothing of the upload before may show through */
     char *end = NULL;
     while (!(end = strstr(first + 2 < first + have ? first + 2 : first, b)) && have < sizeof first - 1 && r->blen < (size_t)r->clen) {
         long want = r->clen - (long)r->blen;
