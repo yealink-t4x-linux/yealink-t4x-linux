@@ -15,8 +15,8 @@ key right
 key ok
 expectstate settings.page store
 waitstate store loaded 5000
-# the official feed alone: the built-in apps, Refresh, Feeds
-expectstate settings.rows 4
+# the official feed alone: the built-in apps, Refresh, Feeds, Allow apps from files
+expectstate settings.rows 5
 key down
 key down
 key down
@@ -152,6 +152,7 @@ key down
 key down
 key down
 key down
+key up
 expectstate settings.row Feeds
 key up
 expectstate settings.row Refresh
@@ -178,6 +179,8 @@ key down
 key down
 key down
 key down
+key down
+key up
 expectstate settings.row Feeds
 key ok
 key down

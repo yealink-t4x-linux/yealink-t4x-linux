@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Allow apps from files on a T46S (issue 134): the same switch on the Apps page, asking first.
+wait 200
+key ok
+expect launcher
+key right
+key right
+key ok
+expectstate settings.page store
+waitstate store loaded 5000
+# Clock, Crasher, Refresh, Feeds, Allow apps from files
+key down
+key down
+key down
+key down
+expectstate settings.row Allow_apps_from_files
+expectstate settings.value off
+key ok
+expectstate overlay confirm
+shot shots/small-apps-sideload-ask.png
+key ok
+expectstate overlay none
+expectstate settings.value on
+expectstate cfg.access.sideload on
+shot shots/small-apps-sideload-on.png
+quit

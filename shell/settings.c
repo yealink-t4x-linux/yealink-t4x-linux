@@ -54,7 +54,7 @@ enum action { A_NONE, A_SET_TZ, A_REFRESH, A_INSTALL, A_UPDATE, A_REMOVE, A_OPEN
               A_SSH, A_WEB, A_DOOR_OPEN, A_DOOR_SHOW, A_DOOR_CLOSE, A_FORGET_KEYS, A_ACCOUNT_REMOVE, A_SET_THEME,
               A_UPD_CHANNEL, A_UPD_CHECK, A_UPD_INSTALL, A_UPD_KERNEL, A_UPD_RESTART,
               A_FW_BACKUP, A_FW_INSTALL, A_FW_RESTORE, A_KEYTEST, A_DND, A_CERT_REMOVE, A_INSTALL_FROM,
-              A_E2E_FORGET, A_E2E_FORGET_ALL, A_E2E_KEYS_OLDER, A_E2E_KEYS_NEWER, A_HTTPS_REMOVE };
+              A_E2E_FORGET, A_E2E_FORGET_ALL, A_E2E_KEYS_OLDER, A_E2E_KEYS_NEWER, A_HTTPS_REMOVE, A_SIDELOAD };
 
 struct row {
     int kind, flags;
@@ -1673,6 +1673,12 @@ static void build_store(void)
     if (nf > 1) snprintf(v, sizeof v, "%d", nf);
     else snprintf(v, sizeof v, "Official");
     add_menu("Feeds", P_FEEDS, v);
+    /* installing apps from a file or an address on the web setup page (issue 134,
+     * docs/apps.md#apps-from-a-file-or-an-address): turned on here alone, never there,
+     * and kept in access, which no backup holds */
+    struct row *r = add_action("Allow apps from files", A_SIDELOAD, "");
+    r->kind = R_TOGGLE;
+    snprintf(r->value, sizeof r->value, "%s", !strcmp(cfg_str("access", "sideload", "off"), "on") ? "on" : "off");
 }
 
 /* The feeds (issue 81): the official one, then those added, each with its own page;
@@ -2151,6 +2157,19 @@ static void do_action(const struct row *r)
             snprintf(ov.extra, sizeof ov.extra, "Host key %s", acc.host_key[0] ? acc.host_key : "unknown");
         }
         break;
+    case A_SIDELOAD:
+        if (!strcmp(r->value, "on")) {
+            cfg_set("access", "sideload", "off");
+        } else {
+            memset(&ov, 0, sizeof ov);
+            ov.kind = O_CONFIRM;
+            ov.act = A_SIDELOAD;
+            ov.yes = "Allow";
+            snprintf(ov.title, sizeof ov.title, "Allow apps from files?");
+            snprintf(ov.text, sizeof ov.text, "Apps from files have no feed to check them against");
+            snprintf(ov.extra, sizeof ov.extra, "They are installed in Web setup, Apps");
+        }
+        break;
     case A_WEB:
         if (!strcmp(r->value, "on")) {
             cfg_set("access", "web", "off");
@@ -2292,6 +2311,10 @@ static void confirmed(enum action act, const char *arg)
     case A_SSH:
         cfg_set("access", "ssh", "on");
         run_apply("access");
+        break;
+    case A_SIDELOAD:
+        cfg_set("access", "sideload", "on");
+        logmsg("settings: apps from files allowed");
         break;
     case A_WEB:
         cfg_set("access", "web", "on");
