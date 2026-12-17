@@ -22,6 +22,13 @@ LDFLAGS += -static -Wl,--gc-sections -lm
 
 CORE = dsp.c tone.c echo.c aec.c pace.c engine.c routes.c msg.c appsnd.c appmic.c $(SPX_OBJS)
 SRCS = main.c hw_null.c hw_alsa.c $(CORE)
+# The emulator's sound (hw_web.c, --backend web:SOCKET, docs/emu-protocol.md): on for a PC, never
+# for the phone (an ARM compiler, or EMU= as Buildroot passes)
+EMU ?= $(if $(filter arm-% armv%,$(shell $(CC) -dumpmachine 2>/dev/null)),,1)
+ifneq ($(EMU),)
+SRCS += hw_web.c
+CFLAGS += -DT48_EMU
+endif
 HDRS = $(wildcard *.h include/*.h) $(T48AUDIO)/t48audio_proto.h $(LIBT48_INCLUDE)/t48_proto.h
 TESTS = test_dsp test_tone test_pace test_echo test_aec test_engine test_msg test_appsnd test_appmic
 

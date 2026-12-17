@@ -1146,6 +1146,9 @@ static void usage(void)
         "  --screen WxH     the screen's size (800x480); smaller gets the small layout\n"
         "  --no-touch       a screen that takes no touches, with four soft keys under it\n"
         "  --model t46s     that phone: 480x272 at 16 bits, upside down, no touch, soft keys\n"
+#ifdef T48_EMU
+        "  --emu SOCKET     the screen, keys and lamps over this socket, for an emulator (not with --script or --shot)\n"
+#endif
         "also: t48-app (install, update and remove apps) and t48-config (settings), each with its own help\n",
         opt.apps, opt.data, opt.config, opt.state, opt.sip ? opt.sip : "none", opt.audio ? opt.audio : "none", opt.fb,
         opt.apply ? opt.apply : "none", opt.update ? opt.update : "none", opt.access, opt.notice ? opt.notice : "none",
@@ -1190,6 +1193,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--https")) dst = &opt.https;
         else if (!strcmp(argv[i], "--screen")) dst = &opt.screen;
         else if (!strcmp(argv[i], "--model")) dst = &opt.model;
+        else if (!strcmp(argv[i], "--emu")) dst = &opt.emu;
         if (!dst || i + 1 >= argc) { usage(); return 2; }
         *dst = argv[++i];
     }
@@ -1214,6 +1218,14 @@ int main(int argc, char **argv)
         if (!apps_set) opt.apps = "apps";
     }
     be = sim ? &be_sim : &be_fb;
+    if (opt.emu && sim && !opt.script && !opt.shot) {
+#ifdef T48_EMU
+        be = &be_web;
+#else
+        fprintf(stderr, "t48-sim: built without the emulator's screen (EMU=1)\n");
+        return 2;
+#endif
+    }
 
     struct sigaction sa = {0};
     sa.sa_handler = on_stop;

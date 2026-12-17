@@ -49,5 +49,8 @@ struct hw *hw_null_new(const char *mic_wav, const char *spk_wav, int room_ms, in
  * amplifier, every output and the sidetone are held off, whatever a route
  * says. measure: read the playback buffer's depth at each write, for the log. */
 struct hw *hw_alsa_new(int card, int silent, int measure);
+#ifdef T48_EMU
+struct hw *hw_web_new(const char *socket_path);   /* --backend web:SOCKET, PC builds only (hw_web.c) */
+#endif
 
 #endif
