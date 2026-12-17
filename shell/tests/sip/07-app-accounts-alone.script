@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# no-account
+# An app's own SIP accounts on a phone with no account of its own (issue #126).
+# While the app holds one the shell keeps a file (T48_SIP_APPS) that tells the
+# sip service to start baresip all the same; it goes when the app ends. The
+# phone still says No service and makes no calls of its own; the app's
+# accounts register and its call is made.
+wait 300
+expectstate accounts 0
+expectstate acct.line No_service
+run sh -c "! test -e simdata/app-accounts"
+run mkdir -p simdata/installed && cp -r extra/sipapp simdata/installed/
+key ok
+expect launcher
+# Clock, Crasher, SIP accounts
+key right
+key right
+key ok
+waitframe 3000
+expect app
+expectstate appid sipapp
+waitlog sipapp: account 1 registered sip:hs2@pbx.example.org
+run grep -q "sipapp: account 0 registered sip:hs1@pbx.example.org" sim.log
+run grep -qx sipapp simdata/app-accounts
+expectstate acct.line No_service
+# its own call is made from its account
+key 4
+waitlog sipapp: call up from 0
+expectstate phone idle
+key 6
+waitlog sipapp: call idle from 0
+# removing one leaves the file while the other is held
+key 1
+waitlog sipapp: account 1 off
+run test -e simdata/app-accounts
+# closed: the file goes with its accounts
+key x
+waitlog sip: > sipacct_clear sipapp
+waitscreen launcher 2000
+run sh -c "! test -e simdata/app-accounts"
+key x
+waitscreen idle 2000
+expectstate acct.line No_service
+# the phone's own call: refused, nothing sent to baresip
+key 1
+key 0
+key 0
+key 2
+key ok
+waitstate phone ended 3000
+expectstate ended No_service
+run sh -c "! grep -q 'sip: > dial' sim.log"
+shot shots/phone-no-account-app-accounts.png
+key x
+waitstate phone idle 3000
+quit

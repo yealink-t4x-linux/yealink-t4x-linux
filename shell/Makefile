@@ -161,10 +161,12 @@ check: all $(O)/apps $(O)/extra $(O)/feeds $(O)/test_dialplan $(O)/test_certs $(
 		T48_BACKLIGHT=simdata/bl T48_INSTALL=../tests/install/t48-install T48_LIVE=simdata/live $(FEEDS_ENV) $(SIM) --model t46s --sip simdata/sip.sock --script $$t 2>sim.log; r=$$?; \
 		kill $$fake; cat sim.log; [ $$r = 0 ] || exit 1; done
 	@# the T48S's screens again with the stand-in for the SIP service: calls that fail, and accounts by name
-	cd $(O) && for t in ../tests/sip/*.script; do echo "== $$t"; rm -rf simdata; mkdir -p simdata/config; \
-		./t48-config --config simdata/config set sip user 1001 && ./t48-config --config simdata/config set sip domain pbx.example.org || exit 1; \
-		python3 ../tests/small/fakesip.py simdata/sip.sock sip:1001@pbx.example.org & fake=$$!; sleep 0.3; \
-		T48_BACKLIGHT=simdata/bl $(FEEDS_ENV) $(SIM) --sip simdata/sip.sock --script $$t 2>sim.log; r=$$?; \
+	@# (a script that says "# no-account" has a phone with no account of its own)
+	cd $(O) && for t in ../tests/sip/*.script; do echo "== $$t"; rm -rf simdata; mkdir -p simdata/config; aor=; \
+		if ! grep -q '^# no-account' $$t; then aor=sip:1001@pbx.example.org; \
+		./t48-config --config simdata/config set sip user 1001 && ./t48-config --config simdata/config set sip domain pbx.example.org || exit 1; fi; \
+		python3 ../tests/small/fakesip.py simdata/sip.sock $$aor & fake=$$!; sleep 0.3; \
+		T48_BACKLIGHT=simdata/bl T48_SIP_APPS=simdata/app-accounts $(FEEDS_ENV) $(SIM) --sip simdata/sip.sock --script $$t 2>sim.log; r=$$?; \
 		kill $$fake; cat sim.log; [ $$r = 0 ] || exit 1; done
 	sh tests/feeds-trust.sh $(O)
 	sh tests/sound/sound-test.sh $(O)

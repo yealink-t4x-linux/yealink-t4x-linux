@@ -42,6 +42,7 @@ struct options opt = {
     .notice = "/run/t48-notice",
     .web = "/run/t48-web",
     .https = "/data/https",
+    .app_accounts = "/run/t48-app-accounts",
 };
 
 enum screen { SCR_IDLE, SCR_LAUNCHER, SCR_APP, SCR_CALL, SCR_MESSAGE, SCR_HISTORY, SCR_SETTINGS, SCR_CONTACTS, SCR_KEYS };
@@ -1169,7 +1170,9 @@ int main(int argc, char **argv)
     }
 
     for (int i = 1; i < argc; i++) sim |= !strcmp(argv[i], "--sim");
-    if (sim) opt.sip = opt.audio = opt.apply = opt.update = opt.notice = opt.web = NULL;   /* a PC's own services stay out of it unless asked */
+    if (sim) opt.sip = opt.audio = opt.apply = opt.update = opt.notice = opt.web = opt.app_accounts = NULL;   /* a PC's own services stay out of it unless asked */
+    /* the same file t48-sip looks for (docs/sip.md#an-apps-accounts) */
+    if (getenv("T48_SIP_APPS")) opt.app_accounts = getenv("T48_SIP_APPS");
     for (int i = 1; i < argc; i++) {
         const char **dst = NULL;
         if (!strcmp(argv[i], "--sim")) continue;

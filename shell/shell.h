@@ -95,6 +95,7 @@ struct options {
     const char *model;   /* simulator: "t46s" is that phone's screen and keys: 480x272, 16 bits, upside down, no touch, soft keys */
     int no_touch;        /* simulator: a screen that takes no touches, and four soft keys under it */
     const char *emu;     /* simulator: the emulator's screen socket (docs/emu-protocol.md), NULL: none */
+    const char *app_accounts;   /* a file kept while an app holds SIP accounts, so SIP runs without the phone's own (T48_SIP_APPS), NULL: none */
 };
 extern struct options opt;
 
@@ -374,6 +375,7 @@ int appsip_event(const char *type, const char *json, const char *end);   /* 1: a
 int appsip_response(const char *token, int ok, const char *data);         /* 1: the answer to one of ours */
 void appsip_link(int up);                    /* baresip's control socket came or went */
 void appsip_gone(void);                      /* the app has ended: its accounts go */
+void appsip_init(void);                      /* at start: no app holds an account */
 void appsip_dial(const struct t48_msg_dial *d, const char *headers);   /* the app's own call (level 11) */
 void appsip_hangup(const char *why);
 void appsip_dtmf(int key);

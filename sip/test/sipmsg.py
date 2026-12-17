@@ -8,6 +8,8 @@ go again. The server challenges each first REGISTER and each first request
 of an account, to see authentication used.
 
   sipmsg.py DIR       DIR holds phone/
+  sipmsg.py DIR alone the same baresip with no owner account, started for
+                      an app's accounts (issue #126): one is added and registers
 Exit 0 when every check passed."""
 import os, random, re, socket, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -289,5 +291,36 @@ def main():
     return 1 if fails else 0
 
 
+def alone():
+    """baresip with no account of the phone's: an app's account registers"""
+    d = sys.argv[1]
+    srv = Server()
+    srv.start()
+    for _ in range(50):
+        try:
+            ph = Ctrl("phone", f"{d}/phone/run/ctrl.sock")
+            break
+        except OSError:
+            time.sleep(0.1)
+    else:
+        raise SystemExit("no control socket: t48-sip did not start baresip")
+    ph.events = []
+    print("== no account of the phone's: an app's account")
+    r = ph.cmd("reginfo")
+    check(r["ok"] and "alice" not in r["data"], "the phone has no account")
+    line = "<sip:hs1@127.0.0.1:5090;transport=udp>;auth_pass=pw;regint=60;answermode=manual"
+    r = ph.cmd("sipacct_add", "headset " + line)
+    check(r["ok"] and r["data"] == "sip:hs1@127.0.0.1:5090", f"add hs1: {r['data']}")
+    time.sleep(1.5)
+    check("hs1" in srv.contacts, "hs1 registered")
+    check(any(u == "hs1" and a for u, _, a in srv.registers), "with its password")
+    n = len(srv.registers)
+    ph.cmd("sipacct_clear", "headset")
+    time.sleep(1.5)
+    check(any(u == "hs1" and e == 0 for u, e, _ in srv.registers[n:]), "and unregisters when the app ends")
+    print("failures: %d" % fails)
+    return 1 if fails else 0
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(alone() if sys.argv[2:] == ["alone"] else main())

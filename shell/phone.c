@@ -241,6 +241,10 @@ static int accts_on(void)
     return n;
 }
 
+/* calls can be made: baresip is there, and the phone has an account of its
+ * own. It may run with none, for an app's accounts (appsip.c). */
+static int in_service(void) { return sipc_connected() && accts_on() > 0; }
+
 /* what the owner calls an account: its label, or the short form of its domain */
 static const char *acct_label(int i)
 {
@@ -659,7 +663,7 @@ static void place_call(const char *number, int route, int acct)
     P.number[0] = 0;
     set_route(route);
     set_tone(T48AC_TONE_OFF);
-    if (!sipc_connected()) {
+    if (!in_service()) {
         P.c.outgoing = 1;
         P.c.acct = acct;
         set_peer(&P.c, n, NULL);
@@ -1953,6 +1957,7 @@ void phone_init(void)
     load_settings();
     P.dial_acct = def_acct;
     history_load();
+    appsip_init();
     sipc_init(opt.sip);
     audioc_init(opt.audio);
     update_lamps();
@@ -2108,7 +2113,7 @@ static void draw_dial_top_small(void)
         t48_text_centre(&ui, SW / 2, 56, &t48_font_head, C_FAINT, "Number");
     }
     chips(-1, SM, 116);
-    if (!sipc_connected()) t48_text_right(&ui, SW - SM, 117, &t48_font_normal, C_BAD, "No service");
+    if (!in_service()) t48_text_right(&ui, SW - SM, 117, &t48_font_normal, C_BAD, "No service");
     else if (P.auto_at) t48_text_right(&ui, SW - SM, 117, &t48_font_normal, C_DIM, auto_text());
 }
 
@@ -2126,7 +2131,7 @@ static void draw_dial_top(void)
     }
     chips(-1, 24, KP_Y + 126);
     if (P.auto_at) t48_text_right(&ui, 472, KP_Y + 127, &t48_font_normal, C_DIM, auto_text());
-    if (!sipc_connected()) t48_text(&ui, 28, KP_Y + 182, &t48_font_normal, C_BAD, "No service");
+    if (!in_service()) t48_text(&ui, 28, KP_Y + 182, &t48_font_normal, C_BAD, "No service");
 }
 
 /* After a key that changed only the number (and so the countdown), on a screen that already shows
@@ -2832,7 +2837,7 @@ void phone_account_text(char *out, size_t n, uint32_t *colour)
     else snprintf(acc, sizeof acc, "Account");
     /* Quantum-safe only on an account t48-sip will not start: baresip may not be running at all */
     if (A[def_acct].on && A[def_acct].pq_only && !A[def_acct].pq_ready) acct_status(def_acct, out, n, colour, acc);
-    else if (!opt.sip || !sipc_connected()) { snprintf(out, n, "No service"); *colour = C_BAD; }
+    else if (!opt.sip || !in_service()) { snprintf(out, n, "No service"); *colour = C_BAD; }
     else if (!A[def_acct].on || (A[def_acct].reg == REG_NONE && !acct_pq_bad(def_acct))) snprintf(out, n, "No account");
     else acct_status(def_acct, out, n, colour, acc);
 }

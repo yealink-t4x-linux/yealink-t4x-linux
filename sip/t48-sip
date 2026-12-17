@@ -23,6 +23,10 @@
 #   T48_SIP_E2E       default e2e beside the settings (/data/config/e2e):
 #                     the phone's identity key for end-to-end calls and the
 #                     keys of people whose code was confirmed (docs/e2e.md).
+#   T48_SIP_APPS      default /run/t48-app-accounts: there while an app holds
+#                     SIP accounts of its own (the shell keeps it). baresip
+#                     then starts with none of the phone's if it has none,
+#                     and the shell adds the app's (docs/sip.md#an-apps-accounts).
 #   BARESIP           default baresip
 set -e
 SETTINGS=${T48_SIP_SETTINGS:-/data/config/sip}
@@ -32,6 +36,7 @@ if [ -z "$CONFIG" ]; then
     [ -f /data/local/sip/config ] && CONFIG=/data/local/sip/config
 fi
 RUN=${T48_SIP_RUN:-/run/t48-sip}
+APPS=${T48_SIP_APPS:-/run/t48-app-accounts}
 BARESIP=${BARESIP:-baresip}
 
 die() { echo "t48-sip: $*" >&2; exit 1; }
@@ -307,7 +312,10 @@ for i in "" 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
         n=$((n + 1))
     fi
 done
-[ $n -gt 0 ] || die "no usable account in $SETTINGS or ${SETTINGS}2 to 16 (see sip.example)"
+if [ $n = 0 ]; then
+    [ -e "$APPS" ] || die "no usable account in $SETTINGS or ${SETTINGS}2 to 16 (see sip.example)"
+    echo "t48-sip: no account of the phone's; started for an app's accounts ($(cat "$APPS" 2>/dev/null))" >&2
+fi
 
 # TLS and media encryption only when an account uses them: otherwise no TLS
 # port is opened (the one after sip_listen's), and the modules are not loaded,
