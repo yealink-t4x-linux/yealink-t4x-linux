@@ -732,8 +732,64 @@ static void clean_leftovers(void)
     closedir(d);
 }
 
-/* Unpack pkg, check it and move it into place. want_id: what the feed said it is, or NULL. */
-static int install_file(const char *pkg, const char *want_id, char *id, size_t idn, char *version, size_t vn)
+#ifdef T48_EMU
+/* An emulator image (docs/emu-protocol.md): a package holds a program for the
+ * phone, so the command in T48_HOST_BUILD puts one for this PC in its place,
+ * as DIR/EXEC, before the app goes in. It is run as
+ *     CMD DIR ID EXEC FEED_URL PACKAGE_URL     (both URLs empty for a file)
+ * and what it prints goes to standard error; if it fails, nothing is installed
+ * and its last line is the error. No T48_HOST_BUILD: the package as it is. */
+static int host_build(const char *dir, const char *id, const char *exec, const char *feed_url, const char *pkg_url)
+{
+    const char *cmd = getenv("T48_HOST_BUILD");
+    if (!cmd || !*cmd) return 0;
+    progress("build", -1);
+    int pfd[2];
+    if (pipe(pfd) < 0) { fail("out of descriptors"); return -1; }
+    pid_t pid = fork();
+    if (pid < 0) { fail("cannot start %s (%s)", cmd, strerror(errno)); close(pfd[0]); close(pfd[1]); return -1; }
+    if (pid == 0) {
+        dup2(pfd[1], 1);
+        dup2(pfd[1], 2);
+        close(pfd[0]);
+        close(pfd[1]);
+        execl(cmd, cmd, dir, id, exec, feed_url ? feed_url : "", pkg_url ? pkg_url : "", (char *)NULL);
+        fprintf(stderr, "cannot start %s (%s)\n", cmd, strerror(errno));
+        _exit(127);
+    }
+    close(pfd[1]);
+    /* pass each line on, keep the last one that has something in it */
+    char buf[4096], line[200] = "", last[200] = "";
+    size_t ln = 0;
+    ssize_t k;
+    while ((k = read(pfd[0], buf, sizeof buf)) != 0) {
+        if (k < 0) { if (errno == EINTR) continue; break; }
+        if (fwrite(buf, 1, (size_t)k, stderr)) {}
+        for (ssize_t i = 0; i < k; i++) {
+            if (buf[i] == '\n') {
+                line[ln] = 0;
+                if (ln) snprintf(last, sizeof last, "%s", line);
+                ln = 0;
+            } else if (ln + 1 < sizeof line) {
+                line[ln++] = buf[i];
+            }
+        }
+    }
+    line[ln] = 0;
+    if (ln) snprintf(last, sizeof last, "%s", line);
+    close(pfd[0]);
+    int status;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return 0;
+    fail("%s", last[0] ? last : "the build for this PC failed");
+    return -1;
+}
+#endif
+
+/* Unpack pkg, check it and move it into place. want_id: what the feed said it is, or NULL;
+ * feed_url, pkg_url: where it came from, or NULL for a file. */
+static int install_file(const char *pkg, const char *want_id, const char *feed_url, const char *pkg_url,
+                        char *id, size_t idn, char *version, size_t vn)
 {
     char tmp[340], stage[400], from[500], final[400], old[440], err[200];
     struct manifest m;
@@ -751,8 +807,9 @@ static int install_file(const char *pkg, const char *want_id, char *id, size_t i
     snprintf(from, sizeof from, "%s/%s", stage, id);
     if (manifest_read(from, &m, err, sizeof err) < 0) { manifest_free(&m); fail("%s", err); return -1; }
     int same = !strcmp(m.id, id);
-    char prog[500], parent[64];
+    char prog[500], parent[64], exec[128];
     snprintf(prog, sizeof prog, "%s/%s", from, m.exec);
+    snprintf(exec, sizeof exec, "%s", m.exec);
     snprintf(version, vn, "%s", m.version[0] ? m.version : "-");
     snprintf(parent, sizeof parent, "%s", m.module_of);
     manifest_free(&m);
@@ -762,6 +819,12 @@ static int install_file(const char *pkg, const char *want_id, char *id, size_t i
     const struct manifest *was = installed_find(id);
     if (was && strcmp(was->module_of, parent)) { fail("%s is installed as %s", id, was->module_of[0] ? "a module" : "an app"); return -1; }
     if (access(prog, X_OK) < 0) { fail("no program in the package"); return -1; }
+#ifdef T48_EMU
+    if (host_build(from, id, exec, feed_url, pkg_url) < 0) return -1;
+    if (access(prog, X_OK) < 0) { fail("no program for this PC"); return -1; }
+#else
+    (void)feed_url; (void)pkg_url; (void)exec;
+#endif
 
     chmod(stage, 0755);
     snprintf(final, sizeof final, "%s/%s", apps_dir, id);
@@ -785,7 +848,7 @@ static int cmd_install(const char *what, int only_if_newer)
 
     if (strchr(what, '/') || (strlen(what) > 7 && !strcmp(what + strlen(what) - 7, ".t48app"))) {
         /* a file copied to the phone by hand: nothing to check it against */
-        r = install_file(what, NULL, id, sizeof id, version, sizeof version);
+        r = install_file(what, NULL, NULL, NULL, id, sizeof id, version, sizeof version);
         if (r == 0) source_set(id, "file");   /* updates from the official feed only, if it has it */
     } else {
         if (load_feeds() < 0) return -1;
@@ -840,7 +903,7 @@ static int cmd_install(const char *what, int only_if_newer)
             fail("checksum mismatch");
             return -1;
         }
-        r = install_file(pkg, fa->id, id, sizeof id, version, sizeof version);
+        r = install_file(pkg, fa->id, feeds[fa->src].url, fa->url, id, sizeof id, version, sizeof version);
         /* the official feed by name, so a phone whose official feed moves keeps its apps' updates */
         if (r == 0) source_set(id, strcmp(feeds[fa->src].url, feeds_official()) ? feeds[fa->src].url : "official");
     }

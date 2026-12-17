@@ -633,7 +633,8 @@ static void job_line(char *line)
         sscanf(line + 9, "%23s %d", what, &pc);
         ov.percent = pc;
         const char *doing = !strcmp(what, "index") ? "Reading feed" : !strcmp(what, "download") ? "Downloading" :
-                            !strcmp(what, "verify") ? "Verifying" : !strcmp(what, "unpack") ? "Unpacking" : what;
+                            !strcmp(what, "verify") ? "Verifying" : !strcmp(what, "unpack") ? "Unpacking" :
+                            !strcmp(what, "build") ? "Building" : what;
         snprintf(ov.text, sizeof ov.text, "%s", doing);
         redraw_me();
     } else if (!strncmp(line, "step ", 5) && job.kind == J_FIRMWARE && ov.kind == O_BUSY) {

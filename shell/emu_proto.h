@@ -12,7 +12,7 @@
  * Levels:
  *  1 the screen socket (S, F, J out; K, T, H, R in), the sound socket (16 kHz
  *    mono s16le both ways), t48-sim --emu, t48-audiod --backend web:, the
- *    image layout and info.json. */
+ *    image layout and info.json, and t48-app's T48_HOST_BUILD. */
 #ifndef T48_EMU_PROTO_H
 #define T48_EMU_PROTO_H
 

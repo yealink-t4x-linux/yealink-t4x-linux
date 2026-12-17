@@ -170,6 +170,7 @@ check: all $(O)/apps $(O)/extra $(O)/feeds $(O)/test_dialplan $(O)/test_certs $(
 	sh tests/sound/sound-test.sh $(O)
 	sh tests/sound/mic-test.sh $(O)
 	sh tests/serial/serial-test.sh $(O)
+	$(if $(EMU),sh tests/emu/emu-test.sh $(O))
 	@echo "all simulator tests passed"
 
 # the microphone test alone (it needs ../audiod, built for it): the launcher's apps and the test's own
