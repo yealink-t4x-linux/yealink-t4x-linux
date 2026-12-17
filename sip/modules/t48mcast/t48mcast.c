@@ -8,9 +8,9 @@
  *    played; while talking, the microphone is sent there instead and
  *    nothing is played (half duplex). Our own packets come back by
  *    multicast loopback and are known by their SSRC.
- *  - Any baresip codec at 8 or 16 kHz, mono: G726-32 (t48g726), PCMU,
- *    PCMA, G722. The payload type is the codec's own, or the one given for
- *    a dynamic codec. 20 ms packets.
+ *  - Any baresip codec at 8 or 16 kHz, mono: G726-32 (t48g726), BV32 and
+ *    BV16 (t48bv), PCMU, PCMA, G722. The payload type is the codec's own,
+ *    or the one given for a dynamic codec. 20 ms packets.
  *  - Any call pauses it: nothing heard, nothing sent. It comes back when
  *    the last call has gone, listening (not talking).
  *  - Audio goes through the configured player and source (t48audio on the
@@ -26,7 +26,8 @@
  *
  * Commands:
  *   mcjoin ADDR:PORT CODEC [PT]   listen to a group (CODEC as baresip names
- *                                 it: G726-32, PCMU, PCMA, G722)
+ *                                 it: G726-32, BV32, BV16, PCMU, PCMA,
+ *                                 G722)
  *   mcleave                       stop
  *   mctalk on|off                 talk, or listen again
  *   mcstatus                      one line: group, codec, state

@@ -119,16 +119,14 @@ def ulaw(x):
     return ~(sign | exp << 4 | mant) & 0xff
 
 
-def main():
-    d = sys.argv[1]
-    alice, bob = Ctrl("alice", f"{d}/alice/run/ctrl.sock"), Ctrl("bob", f"{d}/bob/run/ctrl.sock")
-    alice.events, bob.events = [], []
-
-    print("== G.726: alice talks, bob listens")
+def one_way(d, alice, bob, codec, pt, size, step, what):
+    """alice talks in CODEC with payload type PT, bob listens and hears her
+    tone; each 20 ms packet is SIZE bytes, its timestamp STEP on"""
+    print(f"== {what}: alice talks, bob listens")
     sn = Sniffer(GROUP, PORT)
     sn.start()
     for c in (alice, bob):
-        check(cmd(c, f"mcjoin {GROUP}:{PORT} G726-32 115") == "", f"{c.name} mcjoin")
+        check(cmd(c, f"mcjoin {GROUP}:{PORT} {codec} {pt}") == "", f"{c.name} mcjoin {codec}")
         check((wait_mc(c, "joined") or "") == f"joined,{GROUP}:{PORT}", f"{c.name} joined event")
     check(cmd(alice, "mctalk on") == "", "alice mctalk on")
     check(wait_mc(alice, "talk,") == "talk,on", "alice talk,on event")
@@ -136,27 +134,41 @@ def main():
     check(rx is not None, f"bob hears someone ({rx})")
     time.sleep(3)
     st = cmd(alice, "mcstatus")
-    check("talking" in st and "G726-32 115" in st, f"alice mcstatus: {st}")
+    check("talking" in st and f"{codec} {pt}" in st, f"alice mcstatus: {st}")
     cmd(alice, "mctalk off")
     check(wait_mc(bob, "rx,stop", 2) == "rx,stop", "bob: nobody talks after alice stops")
     sn.stop()
-    sent = [p for p in sn.pkts if p[1] == 115]
-    check(len(sent) >= 120, f"{len(sent)} G.726 packets on the group (want 3 s, 150)")
+    sent = [p for p in sn.pkts if p[1] == pt]
+    check(len(sent) >= 120, f"{len(sent)} {what} packets on the group (want 3 s, 150)")
     if sent:
-        check(all(p[5] == 80 for p in sent), "each carries 80 bytes: 20 ms at 32 kbit/s")
+        check(all(p[5] == size for p in sent), f"each carries {size} bytes: 20 ms of {what}")
         check(sent[0][0] == 1 and not any(p[0] for p in sent[1:]), "the marker on the first only")
         steps = {(b[3] - a[3]) & 0xffffffff for a, b in zip(sent, sent[1:])}
         seqs = {(b[2] - a[2]) & 0xffff for a, b in zip(sent, sent[1:])}
-        check(steps == {160} and seqs == {1}, f"timestamps step 160, sequence by 1 ({steps}, {seqs})")
+        check(steps == {step} and seqs == {1}, f"timestamps step {step}, sequence by 1 ({steps}, {seqs})")
         check(len({p[4] for p in sent}) == 1, "one SSRC")
     # bob's recording is finished when his player closes
     cmd(bob, "mcleave")
     wait_mc(bob, "left")
+    cmd(alice, "mcleave")
+    wait_mc(alice, "left")
     amp, rms = tone(f"{d}/bob-heard.wav", 1000)
     amp_other, _ = tone(f"{d}/bob-heard.wav", 440)
     check(amp > 1500 and amp > 5 * amp_other, f"bob heard alice's 1000 Hz (amplitude {amp:.0f}, rms {rms:.0f})")
-    cmd(bob, f"mcjoin {GROUP}:{PORT} G726-32 115")
-    wait_mc(bob, "joined")
+
+
+def main():
+    d = sys.argv[1]
+    alice, bob = Ctrl("alice", f"{d}/alice/run/ctrl.sock"), Ctrl("bob", f"{d}/bob/run/ctrl.sock")
+    alice.events, bob.events = [], []
+
+    for codec, pt, size, step, what in (("G726-32", 115, 80, 160, "G.726"),
+                                        ("BV32", 117, 80, 320, "BroadVoice32"),
+                                        ("BV16", 118, 40, 160, "BroadVoice16")):
+        one_way(d, alice, bob, codec, pt, size, step, what)
+    for c in (alice, bob):
+        cmd(c, f"mcjoin {GROUP}:{PORT} G726-32 115")
+        wait_mc(c, "joined")
 
     print("== half duplex: whoever talks hears nothing")
     cmd(bob, "mctalk on")

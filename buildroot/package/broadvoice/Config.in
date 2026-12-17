@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+config BR2_PACKAGE_BROADVOICE
+	bool "broadvoice"
+	help
+	  Broadcom's BroadVoice16 and BroadVoice32 codecs, fixed
+	  point: the source only, made ready by
+	  sip/broadvoice/prepare.sh for baresip's t48bv module, which
+	  compiles it in. Installs nothing.
+
+	  https://github.com/marrold/BroadVoice

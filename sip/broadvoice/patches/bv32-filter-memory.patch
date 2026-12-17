@@ -1,0 +1,36 @@
+--- a/bv32/bv32strct.h
++++ b/bv32/bv32strct.h
+@@ -66,8 +66,7 @@
+    Word16   xwd[XDOFF];       /* memory of DECF:1 decimated version of xw() */
+    Word16   xwd_exp;           /* or block floating-point in coarptch.c */
+    Word16   dq[XOFF];        /* quantized short-term pred error */
+-   Word16   dfm_h[DFO];          /* decimated xwd() filter memory */
+-   Word16   dfm_l[DFO];
++   Word16   dfm[2*DFO];          /* decimated xwd() filter memory: low, high parts interleaved */
+    Word16   stwpm[LPCO];        /* ST Weighting all-Pole Memory */
+    Word16   stnfm[LPCO];        /* ST Noise Feedback filter Memory */
+    Word16   ltsym[MAXPP1];    /* Q16 long-term synthesis filter memory */
+--- a/bv32/coarptch.c
++++ b/bv32/coarptch.c
+@@ -77,8 +77,8 @@
+    a1 = 1;
+    
+    exp = 0;
+-   for (i=0;i<DFO;i++) tmp_h[i] = cstate->dfm_h[2*i+1];
+-   for (i=0;i<DFO;i++) tmp_l[i] = cstate->dfm_h[2*i];
++   for (i=0;i<DFO;i++) tmp_h[i] = cstate->dfm[2*i+1];
++   for (i=0;i<DFO;i++) tmp_l[i] = cstate->dfm[2*i];
+    
+    lp0 = lxwd;
+    
+@@ -107,8 +107,8 @@
+    fp1_h -= DFO;
+    fp1_l -= DFO;
+    for (i=0;i<DFO;i++) {
+-      cstate->dfm_h[2*i+1] = fp1_h[i];
+-      cstate->dfm_h[2*i] = fp1_l[i];
++      cstate->dfm[2*i+1] = fp1_h[i];
++      cstate->dfm[2*i] = fp1_l[i];
+    }
+    
+    /* setup local xwd[] */

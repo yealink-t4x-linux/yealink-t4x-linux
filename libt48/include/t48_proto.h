@@ -602,7 +602,7 @@ struct t48_msg_call_state {
 
 struct t48_msg_mcast_join {
     char group[24];        /* "239.1.2.3:5004" */
-    char codec[32];        /* baresip's name at 8 or 16 kHz, mono: "PCMU", "G722", "G726-32" */
+    char codec[32];        /* baresip's name at 8 or 16 kHz, mono: "PCMU", "G722", "G726-32", "BV32" */
     uint8_t pt;            /* its RTP payload type; 255: the codec's own fixed one */
     uint8_t pad[3];
 };
