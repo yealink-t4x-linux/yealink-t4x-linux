@@ -4,9 +4,9 @@
  * 3551: a dynamic payload type, 8 kHz, the first sample of each octet in
  * its low four bits). baresip has none. The coder is g726.c.
  *
- * It is loaded after the other codecs, so a call offers it last and uses
- * it only with a far end that wants nothing better. Its use here is a
- * multicast stream that is G.726 (sip/modules/t48mcast).
+ * A call offers it only from an account that names it (t48-sip, and an
+ * app's account). Its use here is a multicast stream that is G.726
+ * (sip/modules/t48mcast).
  */
 #include <re.h>
 #include <rem_au.h>

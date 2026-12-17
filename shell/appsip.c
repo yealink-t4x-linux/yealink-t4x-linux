@@ -190,7 +190,9 @@ void appsip_account(const struct t48_msg_account *a)
     if (proxy[0]) k += snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";outbound=\"%s:%s;transport=%s\"", scheme, proxy, t);
     k += snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";regint=%u;answermode=manual;mwi=no;dtmfmode=rtpevent",
                   m.regint ? (unsigned)m.regint : 600u);
-    if (m.codecs[0]) k += snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";audio_codecs=%s", m.codecs);
+    /* none named: the phone's usual, as t48-sip offers for its own accounts; G.726 and BroadVoice only when named */
+    k += snprintf(S[i].line + k, sizeof S[i].line - (size_t)k, ";audio_codecs=%s",
+                  m.codecs[0] ? m.codecs : "opus/16000/1,G722/16000/1,PCMU/8000/1,PCMA/8000/1");
     if (m.contact_params[0]) {
         /* commas between them in the line (sip/patches/baresip-0005), which has semicolons of its own */
         char *c = S[i].line + k;

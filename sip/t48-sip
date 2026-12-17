@@ -130,8 +130,9 @@ account() {
         *) echo "t48-sip: $f: dtmf must be rfc2833, inband or info, using rfc2833" >&2; dtmfmode=rtpevent ;;
     esac
     # codecs offered, in order: baresip names them with rate and channels.
-    # Not set: all of them, in the config's order (Opus, G.722, PCMU, PCMA).
-    # The shell writes all four, an off one with a - in front: opus,-g722,pcmu,pcma
+    # Not set, or every one off: Opus, G.722, PCMU, PCMA. G.726, BroadVoice32
+    # and BroadVoice16 are offered only when named. The shell writes them all,
+    # an off one with a - in front: opus,-g722,pcmu,pcma,-g726,-bv32,-bv16
     aucodecs=
     # case and spaces do not matter: "Opus, -G722" is "opus,-g722"
     codecs=$(printf '%s' "$codecs" | tr 'A-Z' 'a-z' | tr -d ' \t')
@@ -140,10 +141,13 @@ account() {
     for c in $codecs; do
         case "$c" in
             '') continue ;;
-            opus) c=opus/48000/2 ;;
+            opus) c=opus/16000/1 ;;    # as the config's opus_samplerate and opus_stereo make it
             g722) c=G722/16000/1 ;;
             pcmu) c=PCMU/8000/1 ;;
             pcma) c=PCMA/8000/1 ;;
+            g726) c=G726-32/8000/1 ;;
+            bv32) c=BV32/16000/1 ;;
+            bv16) c=BV16/8000/1 ;;
             -*) continue ;;    # off
             *) echo "t48-sip: $f: ignoring unknown codec '$c'" >&2; continue ;;
         esac
@@ -152,7 +156,8 @@ account() {
     done
     IFS=$oldifs
     set +f
-    [ -n "$aucodecs" ] || [ -z "$codecs" ] || echo "t48-sip: $f: every codec is off, offering all" >&2
+    [ -n "$aucodecs" ] || [ -z "$codecs" ] || echo "t48-sip: $f: every codec is off, offering the usual" >&2
+    [ -n "$aucodecs" ] || aucodecs=opus/16000/1,G722/16000/1,PCMU/8000/1,PCMA/8000/1
     # baresip's accounts line has no quoting for these
     for v in "$user" "$domain" "$auth_user" "$password" "$proxy"; do
         case "$v" in *[\;\<\>\"\ ]*) echo "t48-sip: $f: ; < > \" and spaces are not allowed in values" >&2; return 1 ;; esac

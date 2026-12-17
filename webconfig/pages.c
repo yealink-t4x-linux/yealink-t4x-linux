@@ -367,13 +367,13 @@ static void account_advanced(const char *f)
     static const char *const dtmf[][2] = {{"rfc2833", "RFC 2833"}, {"inband", "In-band"}, {"info", "SIP INFO"}};
     const char *d = val(f, "dtmf", "rfc2833");
     int order[T48_CODECS], on[T48_CODECS];
-    char keys[40] = "", usual[40];
+    char keys[64] = "", usual[64];
     sip_codecs(val(f, "codecs", ""), order, on);
     sip_codecs_str(order, on, usual, sizeof usual);
     const char *st = val(f, "session_timer", "off"), *rel = val(f, "100rel", "off"), *sr = val(f, "srtp", "off");
     const char *qs = val(f, "quantum_safe_only", "off");
     int pq = strcmp(qs, "off") != 0;
-    int changed = val(f, "register_seconds", "")[0] || strcmp(d, "rfc2833") || strcmp(usual, "opus,g722,pcmu,pcma") ||
+    int changed = val(f, "register_seconds", "")[0] || strcmp(d, "rfc2833") || strcmp(usual, T48_CODECS_USUAL) ||
                   !keepalive_on(f) || strcmp(st, "off") || strcmp(rel, "off") || strcmp(sr, "off") || pq;
     int known = 0;
     H("<details class='sub'%r><summary>Advanced</summary><div class='fields'>", changed ? " open" : "");
@@ -476,7 +476,7 @@ static int advanced_values(const struct req *r, char *regint, char *codecs, size
         break;
     }
     sip_codecs_str(order, on, codecs, n);
-    if (!strcmp(codecs, "opus,g722,pcmu,pcma")) codecs[0] = 0;   /* the usual: not written */
+    if (!strcmp(codecs, T48_CODECS_USUAL)) codecs[0] = 0;   /* the usual: not written */
     return 1;
 }
 

@@ -305,7 +305,9 @@ int sip_host_ok(const char *h, int scheme);   /* host, host:port, [IPv6]:port or
 #define T48_ACCOUNTS 16                       /* sip, sip2 ... sip16, as the stock firmware's 16 lines (issue #77) */
 #define T48_REG_DEFAULT 600                   /* register_seconds when not set, as t48-sip has always had it */
 int sip_regint_ok(const char *v);             /* register_seconds: empty, 0, or 60 to 86400 */
-#define T48_CODECS 4
+#define T48_CODECS 7                          /* Opus, G.722, PCMU, PCMA on unless set; G.726, BV32, BV16 off */
+#define T48_CODECS_ON 4                       /* the first so many are on when an account sets none */
+#define T48_CODECS_USUAL "opus,g722,pcmu,pcma,-g726,-bv32,-bv16"   /* sip_codecs_str() of that */
 extern const char *const sip_codec_keys[T48_CODECS], *const sip_codec_names[T48_CODECS];
 void sip_codecs(const char *stored, int order[T48_CODECS], int on[T48_CODECS]);   /* an account's codecs= */
 void sip_codecs_str(const int order[T48_CODECS], const int on[T48_CODECS], char *out, size_t n);

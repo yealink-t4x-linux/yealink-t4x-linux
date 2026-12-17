@@ -520,7 +520,7 @@ typedef struct t48_account {
     const char *auth_user;          /* NULL: user */
     const char *password;           /* NULL: none */
     const char *proxy;              /* an outbound proxy: host, host:port, or a sip: or sips: URI; NULL: none */
-    const char *codecs;             /* baresip's names, commas between: "G726-32/8000/1,PCMU/8000/1"; NULL: the phone's */
+    const char *codecs;             /* baresip's names, commas between: "G726-32/8000/1,PCMU/8000/1"; NULL: Opus, G.722, PCMU, PCMA */
     int transport;                  /* T48_TRANSPORT_UDP (0), TCP or TLS */
     int regint;                     /* seconds between registrations, 60 to 86400; 0: 600 */
     const char *contact_params;     /* in the Contact URI of its REGISTERs, semicolons between: "line=1"; NULL: none */

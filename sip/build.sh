@@ -46,9 +46,9 @@ OPENSSL=openssl-4.1.0
 # srtp: SDES media encryption, per account (issue #78). t48e2e: DTLS-SRTP,
 # end to end and post-quantum with DTLS 1.3, with a code to read out and
 # remembered keys (docs/e2e.md); it replaces baresip's dtls_srtp.
-# t48g726: G.726-32, which baresip lacks (offered last). t48bv: BroadVoice32
+# t48g726: G.726-32, which baresip lacks (offered only when an account names it). t48bv: BroadVoice32
 # and BroadVoice16, Broadcom's code (from github.com/marrold/BroadVoice, made
-# ready by sip/broadvoice/prepare.sh; offered after G.726).
+# ready by sip/broadvoice/prepare.sh; offered only when named, as G.726).
 # t48mcast: listen
 # to and talk on a multicast RTP group (push-to-talk), for an app.
 # t48sipmsg: an app's own SIP accounts, NOTIFYs to them (with the hook in

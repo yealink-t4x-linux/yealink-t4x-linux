@@ -11,7 +11,7 @@ wait 1500
 waitstate sip up 10000
 waitstate reg ok 15000
 run grep -q ";regint=120;" phone/run/accounts
-run grep -q ";audio_codecs=PCMU/8000/1,PCMA/8000/1,opus/48000/2,G722/16000/1" phone/run/accounts
+run grep -q ";audio_codecs=PCMU/8000/1,PCMA/8000/1,opus/16000/1,G722/16000/1" phone/run/accounts
 run : > phone/log
 key 1
 key 0
@@ -64,11 +64,36 @@ run $FAR $BOB cmd hangup
 waitstate phone ended 5000
 key x
 waitstate phone idle 3000
-# as phone-test.sh set it up
+# ---- G.726, BroadVoice32 and BroadVoice16 by name, offered only when on ----
+run $CONFIG set sip codecs g726,-opus,bv32,-bv16,pcmu
+run ./apply sip
+wait 1500
+waitstate sip up 10000
+waitstate reg ok 15000
+run grep -q ";audio_codecs=G726-32/8000/1,BV32/16000/1,PCMU/8000/1\($\|;\)" phone/run/accounts
+# as phone-test.sh set it up; not set: Opus, G.722, PCMU, PCMA, and not the others
 run $CONFIG unset sip codecs
 run $CONFIG set sip register_seconds 60
 run ./apply sip
 wait 1500
 waitstate sip up 10000
 waitstate reg ok 15000
+run grep -q ";audio_codecs=opus/16000/1,G722/16000/1,PCMU/8000/1,PCMA/8000/1\($\|;\)" phone/run/accounts
+# and a call from it is Opus: the name baresip gives the codec at the config's 16 kHz mono
+run : > phone/log
+key 1
+key 0
+key 0
+key 2
+key ok
+waitstate phone outgoing 2000
+run $FAR $BOB accept
+waitstate phone incall 5000
+wait 500
+run grep -q "Set audio encoder: opus " phone/log
+run ! grep -q "audio codec not found" phone/log
+run $FAR $BOB cmd hangup
+waitstate phone ended 5000
+key x
+waitstate phone idle 3000
 quit
