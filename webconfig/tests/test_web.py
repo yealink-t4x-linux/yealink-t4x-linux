@@ -332,6 +332,84 @@ class Off(unittest.TestCase):
             p.stop()
 
 
+def idle(port, n=2):
+    """connections opened and never sent on, as a browser's spare ones are"""
+    return [socket.create_connection(("127.0.0.1", port), 2) for _ in range(n)]
+
+
+def timed_get(port, path="/style.css"):
+    start = time.monotonic()
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    c.request("GET", path, headers={"Host": "127.0.0.1:%d" % port})
+    r = c.getresponse()
+    r.read()
+    c.close()
+    return r.status, time.monotonic() - start
+
+
+class IdleConnections(unittest.TestCase):
+    """Issue 125: a connection nobody sends on must not hold the page up"""
+
+    def phone(self, **kw):
+        p = Phone(**kw).start()
+        self.addCleanup(p.stop)
+        return p
+
+    def close_all(self, socks):
+        for s in socks:
+            s.close()
+
+    def test_idle_connections_never_reach_the_server(self):
+        p = self.phone()
+        socks = idle(p.port)
+        self.addCleanup(self.close_all, socks)
+        time.sleep(0.2)
+        status, took = timed_get(p.port)
+        self.assertEqual(status, 200)
+        self.assertLess(took, 1)
+        # and they are still open: the kernel holds them, nothing answered them
+        socks[0].settimeout(0.2)
+        with self.assertRaises(socket.timeout):
+            socks[0].recv(1)
+
+    def test_a_connection_handed_over_empty_has_2_seconds(self):
+        # without the kernel's deferral, as when its time for one runs out
+        p = self.phone(env={"T48_NO_DEFER": "1"})
+        socks = idle(p.port)
+        self.addCleanup(self.close_all, socks)
+        time.sleep(0.2)
+        status, took = timed_get(p.port)
+        self.assertEqual(status, 200)
+        self.assertLess(took, 6)
+        # closed with no answer, not a 400 after 20 seconds
+        socks[0].settimeout(1)
+        self.assertEqual(socks[0].recv(100), b"")
+
+    def test_a_slow_request_still_has_its_20_seconds(self):
+        p = self.phone(env={"T48_NO_DEFER": "1"})
+        with socket.create_connection(("127.0.0.1", p.port), 2) as s:
+            s.sendall(b"GET /style.css HTTP/1.1\r\n")
+            time.sleep(3)
+            s.sendall(b"Host: 127.0.0.1:%d\r\n\r\n" % p.port)
+            s.settimeout(5)
+            self.assertTrue(s.recv(100).startswith(b"HTTP/1.1 200"))
+
+    def test_https_too(self):
+        ca = make_ca("classic")
+        self.addCleanup(shutil.rmtree, ca)
+        chain, key = issue(ca, "p384", "ip:127.0.0.1")
+        p = phone_with_cert(self, chain, key)
+        wait_for(lambda: p.status().get("https") == "on", "HTTPS on")
+        socks = idle(p.https_port)
+        self.addCleanup(self.close_all, socks)
+        time.sleep(0.2)
+        start = time.monotonic()
+        facts, body = handshake(p, ca)
+        self.assertEqual(facts.get("verify"), "ok")
+        self.assertIn("HTTP/1.1 200 OK", body)
+        self.assertLess(time.monotonic() - start, 2)
+
+
 class Pairing(unittest.TestCase):
     def setUp(self):
         self.p = Phone().start()

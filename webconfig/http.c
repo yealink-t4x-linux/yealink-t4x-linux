@@ -33,6 +33,8 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -60,6 +62,11 @@
 #define LOCK_SECONDS 600
 #define START_GAP_MS 3000
 #define REQUEST_MS 20000
+/* Issue 125: a browser opens spare connections and often never sends on them, and while one is
+ * served nothing else is. The kernel keeps a connection back until it has data (DEFER_SECONDS),
+ * and one it hands over empty anyway gets FIRST_BYTE_MS to start, not REQUEST_MS */
+#define DEFER_SECONDS 10
+#define FIRST_BYTE_MS 2000
 
 struct options opt = {
     .apps = "/data/apps:/usr/share/t48/apps",
@@ -1106,6 +1113,12 @@ static int listener(const struct in_addr *addr, int port, int to_device)
     if (to_device && setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, wopt.iface, (socklen_t)strlen(wopt.iface) + 1) < 0)
         logmsg("could not tie the socket to %s: %s", wopt.iface, strerror(errno));
     if (bind(fd, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(fd, 8) < 0) { close(fd); return -1; }
+    int defer = DEFER_SECONDS;
+#ifdef T48_TEST
+    if (getenv("T48_NO_DEFER")) defer = 0;   /* the tests' way to reach the first byte's deadline */
+#endif
+    if (defer && setsockopt(fd, IPPROTO_TCP, TCP_DEFER_ACCEPT, &defer, sizeof defer) < 0)
+        logmsg("could not defer accepting: %s", strerror(errno));
     return fd;
 }
 
@@ -1212,13 +1225,27 @@ static void make_url(void)
     else snprintf(url, sizeof url, "%s://%s:%d/", redirecting ? "https" : "http", bound_ip, port);
 }
 
+/* 0 once the client has sent something (or closed), -1 if it has not by FIRST_BYTE_MS */
+static int first_byte(int fd)
+{
+    long long end = now_ms() + FIRST_BYTE_MS;
+    for (;;) {
+        long long left = end - now_ms();
+        if (left <= 0) return -1;
+        struct pollfd pf = {fd, POLLIN, 0};
+        int k = poll(&pf, 1, (int)left);
+        if (k > 0) return 0;
+        if (k < 0 && errno != EINTR) return -1;
+    }
+}
+
 static void serve(int lfd, int tls)
 {
     struct sockaddr_in peer;
     socklen_t pl = sizeof peer;
     int c = accept4(lfd, (struct sockaddr *)&peer, &pl, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (c < 0) return;
-    if (private_address(&peer.sin_addr)) {
+    if (private_address(&peer.sin_addr) && first_byte(c) == 0) {
         struct req r;
         memset(&r, 0, sizeof r);
         r.c.fd = c;
