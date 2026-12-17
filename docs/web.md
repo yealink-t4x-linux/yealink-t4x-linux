@@ -65,6 +65,10 @@ An app whose manifest has `files` ([app-protocol.md](app-protocol.md#the-manifes
 
 While Settings, Apps, Allow apps from files is on at the phone ([apps.md](apps.md#apps-from-a-file-or-an-address)), the Apps page has a card, **Install from a file or address**. While it is off the card says so, and every route below answers 403. Nothing on the page can turn it on.
 
+![The Install from a file or address card on the Apps page: an upload form for a .t48app file, and an address form with an optional SHA-256](img/web-sideload.png)
+
+![The page that asks before installing: the package's name, id, version, category, permissions, description, size and SHA-256, a warning that it has no feed, and Install and Cancel](img/web-sideload-confirm.png)
+
 - **Upload** (`POST /apps/sideload/upload`): a `.t48app` of up to 32 MB. This form alone is never held in memory. Pairing and the Origin header are checked before any of the body is read, and the form's token is its first part, checked before anything is written. The body goes to `.work/sideload-NAME.part` in the apps folder, and the package is cut out of it to `sideload-NAME.t48app`. A body over 32 MB and 64 KB is read and dropped, to say why (up to twice that; anything bigger gets 413). With too little room on `/data` it is refused.
 - **Address** (`POST /apps/sideload/url`): an `https://` address and an optional SHA-256. `t48-app fetch` downloads it to the same file, so the web server runs no curl of its own. An address ending in `index.json` is not downloaded: the page says it is a feed, with a button that adds it under Feeds, so its apps get updates.
 - **Confirm** (`GET /apps/sideload`): `t48-app inspect` on the waiting package. Its name, id, version, category, permissions, the app it is a module of, its size and SHA-256; for an address, the address and whether a SHA-256 was given and matched; a warning that there is no feed to check it against, `Replaces version X` when it would, and the reason when it may not go in, with no Install button then. **Install** (`POST /apps/sideload/confirm`) runs `t48-app install` on it; **Cancel** (`POST /apps/sideload/cancel`) deletes it.

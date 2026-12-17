@@ -63,6 +63,16 @@ const [url, statusFile, out] = process.argv.slice(2);
   });
   await page.screenshot({ path: `${out}/web-app-modules.png`, clip, fullPage: true });
 
+  // an app from a file (issue 134): the card on the Apps page, then the page that asks before it installs
+  await page.goto(url + '/apps');
+  await page.locator('#sideload').screenshot({ path: `${out}/web-sideload.png` });
+  await page.setInputFiles('#sideload input[name=package]', process.env.SHOT_PACKAGE);
+  await page.click('#sideload button:has-text("Upload")');
+  await page.waitForURL('**/apps/sideload');
+  await shot('sideload-confirm');
+  await page.click('button:has-text("Cancel")');
+  await page.waitForURL(url + '/apps');
+
   await page.goto(url + '/contacts');
   await page.fill('input[name=name]', 'Workshop');
   await page.fill('input[name=number]', '2002');
