@@ -16,6 +16,8 @@
  *  - An app's account can send a request outside a dialog (NOTIFY,
  *    MESSAGE, INFO, OPTIONS, PUBLISH), authenticated as the account; the
  *    final answer comes back as an event.
+ *  - An app's call goes from its account, with headers of the app's in
+ *    the INVITE if it asks.
  *
  * Commands:
  *   sipacct_add APPID LINE     LINE as in baresip's accounts file; answers
@@ -26,6 +28,9 @@
  *   sipacct_list [APPID]       one line each: AOR and whether registered
  *   sipreq TOKEN AOR METHOD URI, a newline, header lines, an empty line,
  *                              and the body
+ *   sipdial AOR URI, a newline, header lines (none, or up to 8)
+ *                              a call from the account, those headers in
+ *                              its INVITE; answers the call's id
  * Events, MODULE with param "t48sipmsg,WHAT,...":
  *   notify,AOR,EVENT,CONTENT-TYPE,BODY      (the body last: it may hold
  *                                            commas and newlines)
@@ -226,7 +231,8 @@ static int cmd_req(struct re_printf *pf, void *arg)
 		return refuse(pf, "too big");
 
 	/* each header line ends CRLF, whatever it came with; no
-	 * Content-Length of the app's, ours is right */
+	 * Content-Length of the app's, ours is right, and in a NOTIFY no
+	 * Contact of its own: baresip writes it (sip/patches/baresip-0006) */
 	mb = mbuf_alloc(hdrs.l + body.l + 64);
 	if (!mb)
 		return ENOMEM;
@@ -239,7 +245,9 @@ static int cmd_req(struct re_printf *pf, void *arg)
 		l = (size_t)(e - p);
 		if (l && p[l - 1] == '\r')
 			l--;
-		if (l && !(l >= 15 && !strncasecmp(p, "Content-Length:", 15)))
+		if (l && !(l >= 15 && !strncasecmp(p, "Content-Length:", 15)) &&
+		    !(!strcmp(mets, "NOTIFY") && l >= 8 &&
+		      !strncasecmp(p, "Contact:", 8)))
 			(void)mbuf_printf(mb, "%b\r\n", p, l);
 	}
 	(void)mbuf_printf(mb, "Content-Length: %zu\r\n\r\n%r", body.l, &body);
@@ -263,6 +271,101 @@ static int cmd_req(struct re_printf *pf, void *arg)
  usage:
 	return refuse(pf, "usage: sipreq TOKEN AOR METHOD URI\\n"
 		      "HEADERS\\n\\nBODY");
+}
+
+
+/* Headers the INVITE has already, or whose own they are: not an app's */
+static const char *const own_hdrs[] = {
+	"Via", "From", "To", "Call-ID", "CSeq", "Contact", "Max-Forwards",
+	"Route", "Record-Route", "Content-Type", "Content-Length",
+	"Content-Disposition", "Allow", "Supported", "Require",
+	"Authorization", "Proxy-Authorization", "User-Agent", "Session-Expires",
+	"Min-SE", "Expires", "Event",
+};
+
+
+/* sipdial AOR URI, a newline, then header lines: an app's call, from its
+ * account, with these headers in its INVITE (and that INVITE only). Added
+ * to the account's custom headers for the dial, as the menu's dial does
+ * for auto-answer, and taken off again: the call keeps its own copy. */
+static int cmd_dial(struct re_printf *pf, void *arg)
+{
+	const struct cmd_arg *carg = arg;
+	struct pl aor, uri, names[8];
+	char aors[256], *uris = NULL, *uric = NULL;
+	const char *p, *e, *nl;
+	unsigned n = 0, i;
+	struct call *call = NULL;
+	struct ua *ua;
+	int err = 0;
+
+	if (!carg->prm)
+		goto usage;
+	nl = strchr(carg->prm, '\n');
+	if (re_regex(carg->prm, nl ? (size_t)(nl - carg->prm) :
+		     strlen(carg->prm), "[^ ]+ [^ \r]+", &aor, &uri))
+		goto usage;
+	pl_strcpy(&aor, aors, sizeof(aors));
+	ua = app_ua(aors);
+	if (!ua)
+		return refuse(pf, "no app account %s", aors);
+	/* an app's account has no headers of its own: none left over */
+	if (!list_isempty(account_custom_hdrs(ua_account(ua))))
+		return refuse(pf, "the account has headers already");
+
+	for (p = nl ? nl + 1 : ""; *p; p = *e ? e + 1 : e) {
+		struct pl line, name, val;
+
+		e = strchr(p, '\n');
+		if (!e)
+			e = p + strlen(p);
+		line.p = p;
+		line.l = (size_t)(e - p);
+		if (line.l && p[line.l - 1] == '\r')
+			line.l--;
+		if (!line.l)
+			continue;
+		if (re_regex(line.p, line.l, "[^: \t]+:[ \t]*[~]*",
+			     &name, NULL, &val) || !pl_isset(&val)) {
+			err = refuse(pf, "not a header: %r", &line);
+			goto out;
+		}
+		for (i = 0; i < RE_ARRAY_SIZE(own_hdrs); i++) {
+			if (!pl_strcasecmp(&name, own_hdrs[i])) {
+				err = refuse(pf, "not an app's header: %r",
+					     &name);
+				goto out;
+			}
+		}
+		if (n == RE_ARRAY_SIZE(names)) {
+			err = refuse(pf, "too many headers");
+			goto out;
+		}
+		err = ua_add_custom_hdr(ua, &name, &val);
+		if (err)
+			goto out;
+		names[n++] = name;
+	}
+
+	err = pl_strdup(&uris, &uri);
+	if (!err)
+		err = account_uri_complete_strdup(ua_account(ua), &uric, &uri);
+	if (!err)
+		err = ua_connect(ua, &call, NULL, uric, VIDMODE_OFF);
+	if (err)
+		(void)re_hprintf(pf, "cannot call %s: %m", uris, err);
+	else
+		(void)re_hprintf(pf, "%s", call_id(call));
+
+ out:
+	for (i = 0; i < n; i++)
+		(void)ua_rm_custom_hdr(ua, &names[i]);
+	mem_deref(uris);
+	mem_deref(uric);
+	return err;
+
+ usage:
+	return refuse(pf, "usage: sipdial AOR URI\\nHEADERS");
 }
 
 
@@ -382,6 +485,7 @@ static const struct cmd cmdv[] = {
 	 cmd_clear},
 	{"sipacct_list",  0, CMD_PRM, "App accounts: list [APPID]",   cmd_list},
 	{"sipreq",        0, CMD_PRM, "App account: send a request",  cmd_req},
+	{"sipdial",       0, CMD_PRM, "App account: call out",        cmd_dial},
 };
 
 

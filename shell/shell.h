@@ -368,7 +368,7 @@ int appsip_event(const char *type, const char *json, const char *end);   /* 1: a
 int appsip_response(const char *token, int ok, const char *data);         /* 1: the answer to one of ours */
 void appsip_link(int up);                    /* baresip's control socket came or went */
 void appsip_gone(void);                      /* the app has ended: its accounts go */
-void appsip_dial(const struct t48_msg_dial *d);   /* the app's own call (level 11) */
+void appsip_dial(const struct t48_msg_dial *d, const char *headers);   /* the app's own call (level 11) */
 void appsip_hangup(const char *why);
 void appsip_dtmf(int key);
 int appsip_in_call(void);

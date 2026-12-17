@@ -1,0 +1,56 @@
+Parameters in the Contact URI of an account's REGISTERs.
+
+The account parameter contact_params=line=1,x=y puts ;line=1;x=y into the
+Contact URI of each REGISTER, after the host (libre's
+sipreg_set_contact_params, which baresip never calls): commas between
+them, as the accounts line has semicolons between its own parameters. Some
+servers read the registered contact's parameters. Set before the first
+REGISTER is sent, so that one has them too. For apps' accounts,
+docs/app-protocol.md.
+
+SPDX-License-Identifier: BSD-3-Clause
+
+--- a/src/core.h
++++ b/src/core.h
+@@ -67,6 +67,7 @@
+ 	uint32_t prio;               /**< Prio for serial registration       */
+ 	uint16_t tcpsrcport;         /**< TCP source port for SIP            */
+ 	char *regq;                  /**< Registration Q-value               */
++	char *cparams;               /**< Contact URI parameters, REGISTER   */
+ 	char *sipnat;                /**< SIP Nat mechanism                  */
+ 	char *stun_user;             /**< STUN Username                      */
+ 	char *stun_pass;             /**< STUN Password                      */
+--- a/src/account.c
++++ b/src/account.c
+@@ -27,6 +27,7 @@
+ 	for (i=0; i<RE_ARRAY_SIZE(acc->outboundv); i++)
+ 		mem_deref(acc->outboundv[i]);
+ 	mem_deref(acc->regq);
++	mem_deref(acc->cparams);
+ 	mem_deref(acc->sipnat);
+ 	mem_deref(acc->stun_user);
+ 	mem_deref(acc->stun_pass);
+@@ -543,6 +544,11 @@
+ 	}
+ 
+ 	err |= param_dstr(&acc->regq, &aor->params, "regq");
++	err |= param_dstr(&acc->cparams, &aor->params, "contact_params");
++	for (char *c = acc->cparams; c && *c; c++) {
++		if (*c == ',')
++			*c = ';';  /* the line itself has ; between parameters */
++	}
+ 
+ 	for (i=0; i<RE_ARRAY_SIZE(acc->outboundv); i++) {
+ 
+--- a/src/reg.c
++++ b/src/reg.c
+@@ -289,6 +289,9 @@
+ 	if (acc && acc->tcpsrcport)
+ 		sipreg_set_srcport(reg->sipreg, acc->tcpsrcport);
+ 
++	if (acc && acc->cparams)
++		err |= sipreg_set_contact_params(reg->sipreg, acc->cparams);
++
+ 	if (failed)
+ 		sipreg_incfailc(reg->sipreg);
+ 

@@ -31,7 +31,8 @@ SOCKET.cmd is done and the file removed:
     appcall AOR               a call to an app's account
     mcrx FROM | mcrx          t48mcast: a stream starts coming in from FROM, or stops
     mcpause | mcresume        t48mcast: paused for a call, or carrying on after
-An app's accounts (t48sipmsg's sipacct_add, sipacct_del, sipacct_clear) register at once, but one
+An app's call (t48sipmsg's sipdial) is a dial from its account, its URI and header lines written to
+SOCKET.dials. An app's accounts (t48sipmsg's sipacct_add, sipacct_del, sipacct_clear) register at once, but one
 whose line has auth_pass=wrong fails with 401; each line is written to SOCKET.accounts, and each
 sipreq to SOCKET.requests, which answers it 202 Accepted. mcjoin, mcleave and mctalk are answered
 as t48mcast does, with its events; mctalk on is refused when no group is joined.
@@ -185,6 +186,16 @@ while True:
                     break
                 msg, buf = json.loads(rest[:int(n)]), rest[int(n) + 1:]
                 what, arg = msg.get("command"), msg.get("params") or ""
+                if what == "sipdial":
+                    # an app's call (t48sipmsg): as a dial from its account; its headers to SOCKET.dials
+                    head, _, hdrs = arg.partition("\n")
+                    aor, arg = head.split(" ", 1)
+                    with open(path + ".dials", "a") as f:
+                        f.write(arg + "\n" + hdrs + "----\n")
+                    if aor not in apps:
+                        send(c, response=True, ok=False, token=msg.get("token", ""), data=f"no app account {aor}")
+                        continue
+                    what, msg["account"] = "dial", aor
                 if what == "dial" and e2erefuse is not None:
                     send(c, event=True, type="MODULE", accountaor=aors[0], param=f"t48e2e,refused,{e2erefuse}")
                     send(c, response=True, ok=False, token=msg.get("token", ""), data="Permission denied")

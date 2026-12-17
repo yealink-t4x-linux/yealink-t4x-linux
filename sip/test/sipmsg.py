@@ -89,6 +89,12 @@ class Server(threading.Thread):
                     self.contacts[user] = re.search(r"<([^>]+)>", c).group(1)
                 self.registers.append((user, exp, authed))
                 self.reply(data, 200, "OK", ("Contact: %s\r\n" % c) if c and c != "*" else "", addr)
+            elif method == "ACK":
+                continue
+            elif method == "INVITE":
+                # an app's call: kept, and turned away, so that it ends by itself
+                self.requests.append((method, h, body, authed))
+                self.reply(data, 486, "Busy Here", "", addr)
             else:
                 self.requests.append((method, h, body, authed))
                 self.reply(data, 202 if method == "NOTIFY" else 200,
@@ -160,12 +166,14 @@ def main():
 
     print("== an app's accounts: two headsets")
     line = "<sip:%s@127.0.0.1:5090;transport=udp>;auth_pass=pw;regint=60;answermode=manual"
-    r = ph.cmd("sipacct_add", "headset " + line % "hs1")
+    r = ph.cmd("sipacct_add", "headset " + line % "hs1" + ";contact_params=line=1,x-test=a")
     check(r["ok"] and r["data"] == "sip:hs1@127.0.0.1:5090", f"add hs1: {r['data']}")
     r = ph.cmd("sipacct_add", "headset " + line % "hs2")
     check(r["ok"] and r["data"] == "sip:hs2@127.0.0.1:5090", f"add hs2: {r['data']}")
     time.sleep(1.5)
     check("hs1" in srv.contacts and "hs2" in srv.contacts, "both registered")
+    check(srv.contacts.get("hs1", "").endswith(";line=1;x-test=a") and ";" not in srv.contacts.get("hs2", ";"),
+          f"hs1's contact has its parameters, hs2's none ({srv.contacts.get('hs1')}, {srv.contacts.get('hs2')})")
     regs = {e.get("accountaor"): e.get("app") for e in drain(ph) if e.get("type") == "REGISTER_OK"}
     check(regs.get("sip:hs1@127.0.0.1:5090") == "headset" and regs.get("sip:hs2@127.0.0.1:5090") == "headset" and
           regs.get("sip:alice@127.0.0.1:5090") is None, f"their events say whose they are ({regs})")
@@ -203,7 +211,8 @@ def main():
 
     print("== requests from an app's account")
     r = ph.cmd("sipreq", "t1 sip:hs1@127.0.0.1:5090 NOTIFY sip:server@127.0.0.1:5090\n"
-               "Event: test-status\nContent-Type: application/test+xml\nContent-Length: 999\n\n<s>talk</s>\n")
+               "Event: test-status\nContent-Type: application/test+xml\nContent-Length: 999\n"
+               "Contact: <sip:someone@192.0.2.1>\n\n<s>talk</s>\n")
     check(r["ok"] and r["data"] == "", f"sipreq NOTIFY ({r['data']})")
     ev = events(ph, "response", 5)
     check(ev == ["t1,202,Accepted"], f"its answer: {ev}")
@@ -214,6 +223,9 @@ def main():
         check(authed, "sent again with the password after the challenge")
         check(h.get("event") == ["test-status"] and h.get("content-type") == ["application/test+xml"],
               "with the app's headers")
+        c = h.get("contact", [])
+        check(len(c) == 1 and c[0].startswith("<sip:hs1@127.0.0.1:5091"),
+              f"and one Contact, the account's, not the app's ({c})")
         check(b == "<s>talk</s>\n" and h.get("content-length") == [str(len(b))],
               "and the body, with its own Content-Length")
         check("hs1@" in h["from"][0], "from the app's account")
@@ -232,6 +244,24 @@ def main():
     r = ph.cmd("sipreq", "t5 sip:hs1@127.0.0.1:5090 MESSAGE sip:server@127.0.0.1:5090\n"
                "Content-Type: text/plain\n\n" + "x" * 9000)
     check(not r["ok"] and r["data"] == "too big", "more than 8 kB is refused")
+
+    print("== a call from an app's account, with its headers")
+    r = ph.cmd("sipdial", "sip:hs1@127.0.0.1:5090 sip:menu@127.0.0.1:5090\nCall-Info: x=2\nX-Test: two words\n")
+    check(r["ok"] and r["data"], f"sipdial answers the call's id ({r['data']})")
+    time.sleep(1.5)
+    inv = [q for q in srv.requests if q[0] == "INVITE"]
+    check(inv and inv[-1][1].get("call-info") == ["x=2"] and inv[-1][1].get("x-test") == ["two words"],
+          f"the INVITE has them ({inv[-1][1].get('call-info') if inv else None})")
+    r = ph.cmd("sipdial", "sip:hs1@127.0.0.1:5090 sip:menu@127.0.0.1:5090\nContact: <sip:x@192.0.2.1>\n")
+    check(not r["ok"] and "not an app's header" in r["data"], f"one of the INVITE's own is refused ({r['data']})")
+    r = ph.cmd("sipdial", "sip:alice@127.0.0.1:5090 sip:menu@127.0.0.1:5090\n")
+    check(not r["ok"] and "no app account" in r["data"], "not from the owner's account")
+    n = len(inv)
+    r = ph.cmd("sipdial", "sip:hs1@127.0.0.1:5090 sip:menu@127.0.0.1:5090")
+    time.sleep(1.5)
+    inv = [q for q in srv.requests if q[0] == "INVITE"]
+    check(r["ok"] and len(inv) == n + 1 and "call-info" not in inv[-1][1] and "x-test" not in inv[-1][1],
+          "the next call has none of them")
 
     print("== the app ends")
     r = ph.cmd("sipacct_del", "sip:alice@127.0.0.1:5090")
