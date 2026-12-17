@@ -88,18 +88,18 @@ expectstate soft1 Turn_off
 expectstate soft2 Up
 expectstate soft3 Down
 key soft3
-expectstate cfg.sip.codecs g722,opus,pcmu,pcma
+expectstate cfg.sip.codecs g722,opus,pcmu,pcma,-g726,-bv32,-bv16
 expectstate settings.row Opus
 key soft2
-expectstate cfg.sip.codecs opus,g722,pcmu,pcma
+expectstate cfg.sip.codecs opus,g722,pcmu,pcma,-g726,-bv32,-bv16
 key down
 key down
 key down
 expectstate settings.row PCMA
 key soft1
-expectstate cfg.sip.codecs opus,g722,pcmu,-pcma
+expectstate cfg.sip.codecs opus,g722,pcmu,-pcma,-g726,-bv32,-bv16
 key soft2
-expectstate cfg.sip.codecs opus,g722,-pcma,pcmu
+expectstate cfg.sip.codecs opus,g722,-pcma,pcmu,-g726,-bv32,-bv16
 shot shots/t46s-settings-codecs.png
 key soft4
 expectstate settings.page sipadvanced

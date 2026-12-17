@@ -49,6 +49,8 @@ instance() {
     esac
     printf 'user=%s\npassword=%s\ndomain=127.0.0.1\ntransport=%s\nregister_seconds=60\n' \
         "${1%%-*}" "$5" "$4" > $d/sip
+    # offered only when the account names them
+    case "$8" in g726|bv32) printf 'codecs=%s\n' "$8" >> $d/sip ;; esac
     case "$2" in *sip-arm*) BIN="qemu-arm $2" ;; *) BIN=$2 ;; esac
     # t48-sip runs "$BARESIP -f DIR", so a wrapper carries the qemu prefix
     printf '#!/bin/sh\nexec %s "$@"\n' "$BIN" > $d/baresip

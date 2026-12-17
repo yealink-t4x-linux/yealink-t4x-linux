@@ -245,18 +245,20 @@ int sip_regint_ok(const char *v)
     return atol(v) == 0 || (atol(v) >= 60 && atol(v) <= 86400);
 }
 
-/* An account's codecs, as the codecs key holds them (issue #77): all four,
- * in the order offered, an off one with a - in front: "opus,g722,-pcmu,pcma".
- * Not set, or nothing in it known, or every one off: all on, in the usual
- * order, as t48-sip offers them then. Otherwise a codec missing from it is off
- * and follows the others. Case and spaces do not matter, as in t48-sip. */
-const char *const sip_codec_keys[T48_CODECS] = {"opus", "g722", "pcmu", "pcma"};
-const char *const sip_codec_names[T48_CODECS] = {"Opus", "G.722", "PCMU", "PCMA"};
+/* An account's codecs, as the codecs key holds them (issue #77): all of them,
+ * in the order offered, an off one with a - in front:
+ * "opus,g722,-pcmu,pcma,g726,-bv32,-bv16". Not set, or nothing in it known, or
+ * every one off: the usual, as t48-sip offers then: Opus, G.722, PCMU and PCMA
+ * on, G.726, BroadVoice32 and BroadVoice16 off. Otherwise a codec missing from
+ * it is off and follows the others, so a file written before a codec was
+ * added keeps it off. Case and spaces do not matter, as in t48-sip. */
+const char *const sip_codec_keys[T48_CODECS] = {"opus", "g722", "pcmu", "pcma", "g726", "bv32", "bv16"};
+const char *const sip_codec_names[T48_CODECS] = {"Opus", "G.722", "PCMU", "PCMA", "G.726", "BV32", "BV16"};
 
 void sip_codecs(const char *stored, int order[T48_CODECS], int on[T48_CODECS])
 {
     int n = 0, any = 0, seen[T48_CODECS] = {0};
-    char v[80], *w = v;
+    char v[128], *w = v;
     /* lower case, no spaces: "Opus, -G722" is "opus,-g722" */
     for (const char *p = stored ? stored : ""; *p && w < v + sizeof v - 1; p++)
         if (*p != ' ' && *p != '\t') *w++ = (char)tolower((unsigned char)*p);
@@ -275,7 +277,7 @@ void sip_codecs(const char *stored, int order[T48_CODECS], int on[T48_CODECS])
     for (int c = 0; c < T48_CODECS; c++)
         if (!seen[c]) { order[n] = c; on[n++] = 0; }
     if (!any)
-        for (int i = 0; i < T48_CODECS; i++) { order[i] = i; on[i] = 1; }
+        for (int i = 0; i < T48_CODECS; i++) { order[i] = i; on[i] = i < T48_CODECS_ON; }
 }
 
 void sip_codecs_str(const int order[T48_CODECS], const int on[T48_CODECS], char *out, size_t n)

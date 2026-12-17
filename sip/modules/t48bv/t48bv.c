@@ -6,8 +6,9 @@
  * code (LGPL-2.1), made ready by sip/broadvoice; bv32.c and bv16.c fit
  * each to baresip.
  *
- * Loaded after the other codecs, so a call offers them last. Their use
- * here is a multicast stream in one of them (sip/modules/t48mcast).
+ * A call offers them only from an account that names them (t48-sip, and
+ * an app's account); then last unless it puts them first. Their use here
+ * is a multicast stream in one of them (sip/modules/t48mcast).
  */
 #include <re.h>
 #include <baresip.h>

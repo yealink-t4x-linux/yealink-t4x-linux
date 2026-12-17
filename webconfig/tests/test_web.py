@@ -542,14 +542,15 @@ class Paired(unittest.TestCase):
         self.assertIn("value='Office'", page)
         self.assertNotIn("<span>Label</span>", page)
         for text in ("<summary>Advanced</summary>", "<span>Registration expiry</span>", "<span>DTMF</span>", "RFC 2833", "In-band",
-                     "SIP INFO", "<span>Codecs</span>", "NAT keepalive", "name='codec_g722' value='on' checked> G.722"):
-            self.assertIn(text, page)
+                     "SIP INFO", "<span>Codecs</span>", "NAT keepalive", "name='codec_g722' value='on' checked> G.722",
+                     "name='codec_g726' value='on'> G.726", "name='codec_bv32' value='on'> BV32", "name='codec_bv16' value='on'> BV16"):
+            self.assertIn(text, page)     # G.726 and BroadVoice: off unless turned on
         self.assertNotIn("<details class='sub' open>", page)      # Advanced is shut while all is usual
         # every setting, changed
         self.ok("/accounts/save", dict(adv, register_seconds="120", dtmf="inband", codec_pcmu="", keepalive=""), "/accounts")
         self.assertEqual(p.get("sip", "register_seconds"), "120")
         self.assertEqual(p.get("sip", "dtmf"), "inband")
-        self.assertEqual(p.get("sip", "codecs"), "opus,g722,-pcmu,pcma")
+        self.assertEqual(p.get("sip", "codecs"), "opus,g722,-pcmu,pcma,-g726,-bv32,-bv16")
         self.assertEqual(p.get("sip", "keepalive"), "off")
         page = b.get("/accounts").body
         self.assertIn("<details class='sub' open>", page)
@@ -562,21 +563,30 @@ class Paired(unittest.TestCase):
         self.assertIsNone(p.get("sip", "register_seconds"))
         # Up and Down move a codec; what the page showed is the order moved in
         self.ok("/accounts/save", dict(adv, move="pcma:up"), "/accounts")
-        self.assertEqual(p.get("sip", "codecs"), "opus,g722,pcma,pcmu")
+        self.assertEqual(p.get("sip", "codecs"), "opus,g722,pcma,pcmu,-g726,-bv32,-bv16")
         self.ok("/accounts/save", dict(adv, codec_order="opus,g722,pcma,pcmu", move="opus:down", codec_pcmu=""), "/accounts")
-        self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,-pcmu")
+        self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,-pcmu,-g726,-bv32,-bv16")
         page = b.get("/accounts").body
         self.assertLess(page.index("> G.722</label>"), page.index("> Opus</label>"))
         self.assertLess(page.index("> PCMA</label>"), page.index("> PCMU</label>"))
         self.ok("/accounts/save", dict(adv, codec_order="g722,opus,pcma,pcmu", move="g722:up"), "/accounts")   # already first
-        self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,pcmu")
+        self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,pcmu,-g726,-bv32,-bv16")
+        # G.726 and BroadVoice16 turned on, BroadVoice32 moved up past G.726
+        self.ok("/accounts/save", dict(adv, codec_order="g722,opus,pcma,pcmu,g726,bv32,bv16", codec_g726="on", codec_bv16="on",
+                                       move="bv32:up"), "/accounts")
+        self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,pcmu,-bv32,g726,bv16")
+        page = b.get("/accounts").body
+        self.assertIn("name='codec_g726' value='on' checked> G.726", page)
+        self.assertIn("<details class='sub' open>", page)
+        self.ok("/accounts/save", dict(adv, codec_order="g722,opus,pcma,pcmu"), "/accounts")
+        self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,pcmu,-g726,-bv32,-bv16")
         # refusals: nothing changes
         for bad, why in (({"register_seconds": "59"}, "registration expiry"), ({"register_seconds": "86401"}, "registration expiry"),
                          ({"register_seconds": "1h"}, "registration expiry"),
                          ({"codec_opus": "", "codec_g722": "", "codec_pcmu": "", "codec_pcma": ""}, "one codec must be on")):
             text = self.bad("/accounts/save", dict(adv, codec_order="g722,opus,pcma,pcmu", **bad), "/accounts")
             self.assertIn(why, text)
-            self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,pcmu")
+            self.assertEqual(p.get("sip", "codecs"), "g722,opus,pcma,pcmu,-g726,-bv32,-bv16")
         self.ok("/accounts/save", dict(adv, register_seconds="0", dtmf="info", codec_order="g722,opus,pcma,pcmu"), "/accounts")
         self.assertEqual(p.get("sip", "register_seconds"), "0")      # no registration, peer to peer
         self.ok("/accounts/save", dict(adv, register_seconds="86400", dtmf="info", codec_order="g722,opus,pcma,pcmu"), "/accounts")
@@ -596,7 +606,9 @@ class Paired(unittest.TestCase):
         p.set("sip", "codecs", "g729")
         page = b.get("/accounts").body
         for k in ("opus", "g722", "pcmu", "pcma"):
-            self.assertIn("name='codec_%s' value='on' checked>" % k, page)   # nothing known: all on, as t48-sip offers
+            self.assertIn("name='codec_%s' value='on' checked>" % k, page)   # nothing known: the usual, as t48-sip offers
+        for k in ("g726", "bv32", "bv16"):
+            self.assertIn("name='codec_%s' value='on'>" % k, page)
         p.set("sip", "codecs", "g722,opus,pcma,pcmu")
         p.set("sip", "dtmf", "info")
         # a form without the Advanced part (an older page, a script) leaves it alone

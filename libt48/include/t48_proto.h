@@ -494,7 +494,7 @@ struct t48_msg_account {
     char password[64];
     char proxy[128];       /* an outbound proxy: host, host:port, or a sip: or sips: URI; "": none */
     char codecs[64];       /* the codecs it offers, by baresip's names, commas between
-                            * ("G726-32/8000/1,PCMU/8000/1"); "": the phone's */
+                            * ("G726-32/8000/1,PCMU/8000/1"); "": Opus, G.722, PCMU, PCMA */
     char contact_params[64]; /* parameters in the Contact URI of its REGISTERs, semicolons
                               * between ("line=1;x=y"); "": none */
 };
