@@ -62,6 +62,8 @@ The same machine has the phone's kind of LCD controller, so its device tree carr
 
 `qemu-live-test.sh` does the same for a live start: it lays `T48S.bin` and `T48S.rfs` out in memory as the phone's U-Boot does, enters the kernel with U-Boot's registers and a copy of its tag list, and passes if the system image from the ramdisk ends up running, unchanged, with our command line.
 
+`qemu-igmp-test.sh` builds the configuration with the test board's network chip and a root filesystem of one small program (`igmp-init.c`, built with the kernel's own nolibc) that joins 239.1.2.3. It passes if the group is in `/proc/net/igmp` and QEMU's capture of what eth0 sent holds an IGMP report for it (issue 127). It needs no Buildroot.
+
 ## Status (2026-11-24)
 
 **Tom's hands-on test passed on 2026-11-24** (issue #55): every key and the hook switch give the right codes, touch works by finger, all four lamps are right steady and blinking, the backlight steps and goes off, and handset and speaker calls to the echo service sounded right. The table below is from the day before, when most of that had only been checked by reading registers back.

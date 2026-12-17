@@ -128,6 +128,13 @@
 			clock-names = "apb_pclk";
 		};
 
+		/* the board's SMC91C111, for qemu-igmp-test.sh alone: no other test turns its driver on */
+		ethernet@10010000 {
+			compatible = "smsc,lan91c111";
+			reg = <0x10010000 0x10000>;
+			interrupts = <25>;
+		};
+
 		uart0: serial@101f1000 {
 			compatible = "arm,pl011", "arm,primecell";
 			reg = <0x101f1000 0x1000>;
