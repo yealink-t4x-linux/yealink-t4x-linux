@@ -39,7 +39,7 @@
 #include "shell.h"
 
 #define MAX_INDEX (512 * 1024)
-#define MAX_PACKAGE (32L * 1024 * 1024)
+#define MAX_PACKAGE T48_MAX_PACKAGE
 #define MAX_UNPACKED (96L * 1024 * 1024)
 #define MAX_FILES 4000
 #define MAX_FEED_APPS T48_FEED_APPS

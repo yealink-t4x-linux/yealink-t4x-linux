@@ -383,6 +383,10 @@ static void plain(struct req *r, int status, const char *text)
     send_page(r, status);
 }
 
+void web_plain(struct req *r, int status, const char *text) { plain(r, status, text); }
+void web_random_hex(char *out, int bytes) { random_hex(out, bytes); }
+long long web_now_ms(void) { return now_ms(); }
+
 /* ---------- the form, and the address's query ---------- */
 
 static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
@@ -522,7 +526,7 @@ static struct session *session_find(const struct req *r)
     for (int i = 0; i < MAX_SESSIONS; i++) {
         struct session *s = &sessions[i];
         if (!s->token[0]) continue;
-        if (now - s->last > SESSION_IDLE_MS) { memset(s, 0, sizeof *s); continue; }
+        if (now - s->last > SESSION_IDLE_MS) { sideload_forget(s); memset(s, 0, sizeof *s); continue; }
         if (same(s->token, t)) found = s;
     }
     if (found) found->last = now;
@@ -536,6 +540,7 @@ static struct session *session_new(const char *ip)
         if (!sessions[i].token[0]) { s = &sessions[i]; break; }
         if (sessions[i].last < s->last) s = &sessions[i];   /* full: the one unused longest goes */
     }
+    sideload_forget(s);
     memset(s, 0, sizeof *s);
     random_hex(s->token, 32);
     random_hex(s->csrf, 32);
@@ -554,7 +559,7 @@ int sessions_count(void)
 void sessions_forget_others(const struct session *keep)
 {
     for (int i = 0; i < MAX_SESSIONS; i++)
-        if (&sessions[i] != keep) memset(&sessions[i], 0, sizeof sessions[i]);
+        if (&sessions[i] != keep) { sideload_forget(&sessions[i]); memset(&sessions[i], 0, sizeof sessions[i]); }
 }
 
 void flash(struct req *r, int bad, const char *fmt, ...)
@@ -865,6 +870,19 @@ static int read_request(struct req *r, char **keep)
     }
     if (strcmp(r->method, "POST")) return strcmp(r->method, "GET") && strcmp(r->method, "HEAD") ? 405 : 0;
     if (clen < 0) clen = 0;   /* a form with nothing in it */
+    r->clen = clen;
+    if (!strcmp(r->path, "/apps/sideload/upload")) {
+        /* a package (issue 134): never held in memory. Only what came with the head is kept;
+         * the rest is read once pairing, the Origin and the form's token are checked */
+        if (body_have > (size_t)clen) body_have = (size_t)clen;
+        r->body = *keep = malloc(body_have + 1);
+        if (!r->body) return 413;
+        memcpy(r->body, end + 4, body_have);
+        r->body[body_have] = 0;
+        r->blen = body_have;
+        r->stream = 1;
+        return 0;
+    }
     /* the two forms that send a file have limits of their own */
     long limit = !strcmp(r->path, "/accounts/ringtone") ? MAX_RINGTONE_BODY : !strcmp(r->path, "/apps/file") ? MAX_APP_FILE_BODY : 0;
     if (limit && clen > limit && clen <= DRAIN_BODY) {
@@ -894,6 +912,20 @@ static int read_request(struct req *r, char **keep)
     r->blen = (size_t)clen;
     if (!strncasecmp(r->ctype, "multipart/form-data", 19)) parse_multipart(r);
     else if (strlen(r->body) == r->blen) parse_urlencoded(r);
+    return 0;
+}
+
+int read_body(struct req *r, int (*fn)(void *arg, const char *p, size_t n), void *arg)
+{
+    static char buf[64 * 1024];
+    long left = r->clen - (long)r->blen;
+    while (left > 0) {
+        ssize_t k = conn_recv(&r->c, buf, left < (long)sizeof buf ? (size_t)left : sizeof buf, now_ms() + REQUEST_MS);
+        if (k <= 0) return -1;
+        left -= k;
+        r->blen += (size_t)k;
+        if (fn && fn(arg, buf, (size_t)k)) return -1;
+    }
     return 0;
 }
 
@@ -993,6 +1025,7 @@ static void handle(struct req *r)
     r->s = session_find(r);
     /* a browser paired over plain HTTP: its cookie crossed the network in the clear, so over HTTPS it pairs again */
     if (r->s && r->c.ssl && !r->s->secure) {
+        sideload_forget(r->s);
         memset(r->s, 0, sizeof *r->s);
         r->s = NULL;
         status_write();
@@ -1004,6 +1037,13 @@ static void handle(struct req *r)
         else if (!strcmp(r->path, "/pair")) page_pair(r);
         else if (!strcmp(r->path, "/")) page_welcome(r);
         else redirect(r, "/");
+        goto done;
+    }
+    /* streamed to a file once the form's token, its first part, is checked there */
+    if (post && r->stream) {
+        logmsg("%s from %s", r->path, r->peer);
+        sideload_upload(r);
+        status_write();
         goto done;
     }
     /* nothing was kept of it, the form's token included: no change, only the reason */
@@ -1019,6 +1059,7 @@ static void handle(struct req *r)
         goto done;
     }
     if (post && !strcmp(r->path, "/logout")) {
+        sideload_forget(r->s);
         memset(r->s, 0, sizeof *r->s);
         status_write();
         add_header("Set-Cookie: t48s=; Path=/; HttpOnly; SameSite=Strict%s; Max-Age=0\r\n", secure(r));
@@ -1226,6 +1267,7 @@ int main(int argc, char **argv)
     }
     wopt.port = fixed_port;
     clear_challenges();
+    sideload_init();
     status_write();
 
     long long next_tick = 0;
@@ -1239,6 +1281,12 @@ int main(int argc, char **argv)
                 if (gone == acme_pid) acme_done(st);
             if (!enabled()) { logmsg("turned off at the phone: leaving"); break; }
             pair_tick();
+            /* a package waits 10 minutes, and not at all once Allow apps from files is off */
+            for (int i = 0; i < MAX_SESSIONS; i++)
+                if (sessions[i].sideload[0] && (now - sessions[i].sideload_at > sideload_ms() || !sideload_on())) {
+                    logmsg("a package waiting to be installed is deleted: %s", sideload_on() ? "10 minutes are up" : "apps from files are off");
+                    sideload_forget(&sessions[i]);
+                }
             /* follow the interface: no address yet, or a new one from DHCP or the Network page */
             struct in_addr want = fixed;
             int have = wopt.listen ? 1 : iface_address(&want);

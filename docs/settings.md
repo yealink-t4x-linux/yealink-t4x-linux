@@ -24,7 +24,7 @@ Press **Down** on the idle screen, or touch **Settings**. Everything here can al
 | Sound | ringer, handset, speakerphone and headset levels, 0 to 15; the loudspeaker's limit, Standard or lifted 3, 6 or 9 dB, with a warning that above Standard needs a 5 V supply of 1.5 A or more | at once, through the audio service. Nothing is played. The volume keys change the same levels ([audiod.md](audiod.md#the-loudspeakers-limit)) |
 | Screen | brightness, 1 to 10; the theme, from a small picture of each ([design](design/README.md)) | at once ([shell.md](shell.md#the-backlight)): the screen, the open app and the web setup page change together. The page also says when the screen dims and goes off |
 | Access | SSH on or off, the phone's host key, the keys that can log in, adding a first key; the web setup page on or off | at once ([access.md](access.md), [web.md](web.md)). Both are off until turned on here |
-| Apps | the app manager ([apps.md](apps.md)) | |
+| Apps | the app manager ([apps.md](apps.md)), and Allow apps from files, off until turned on here, after a question ([apps.md](apps.md#apps-from-a-file-or-an-address)) | at once |
 | App settings | each installed app's own settings, from its manifest | the next time the app is opened (an open app is closed) |
 | Update | the release channel (Stable or Testing), the daily check, and the buttons that check it, install what it has and restart ([below](#update)) | when a button is pressed and its question answered. Nothing is installed by itself |
 | About | firmware and shell version, app API level, kernel, address, MAC, memory, storage | |
@@ -54,7 +54,7 @@ Plain text in `/data/config`, one file per subject, `key=value` a line, `#` for 
 | `system` | `timezone`: a name from the list (`Europe/London`), or any POSIX TZ string (`XYZ-3`) for a zone the list lacks |
 | `audio` | `ringer`, `handset`, `speaker`, `headset`: 0 to 15 |
 | `screen` | `brightness`: 1 to 10. `theme`: `switchboard` (also when missing or unknown), `directory` or `twotone`. Not on the screen: `dim_seconds` (120) and `off_seconds` (1800), how long nothing is touched before the screen dims and goes off; 0 is never. The shell picks changes to this file up within five seconds |
-| `access` | `ssh`: on or off (off when missing); `web`: the web setup page, the same ([web.md](web.md)); `acme`: its ACME directory URL, empty for none ([web.md](web.md#https)); `t48-apply access` makes it so |
+| `access` | `ssh`: on or off (off when missing); `web`: the web setup page, the same ([web.md](web.md)); `acme`: its ACME directory URL, empty for none ([web.md](web.md#https)); `sideload`: on or off (off when missing), Allow apps from files on the Apps page, which only the phone's screen sets ([apps.md](apps.md#apps-from-a-file-or-an-address)); `t48-apply access` makes it so |
 | `feed` | `url1` to `url7`: app feeds added after the official one, in order ([apps.md](apps.md#feeds)); `url`, the one feed of older firmware, counts as the first added. `name1` to `name7` (and `name`): the owner's name for the feed beside it |
 | `update` | `channel`: stable (also when missing), testing or a URL, set by `t48-update channel`. `daily`: on (also when missing) or off, the daily check ([install.md](install.md#the-daily-check)) |
 | `apps/ID.conf` | that app's settings, by the keys in its manifest |

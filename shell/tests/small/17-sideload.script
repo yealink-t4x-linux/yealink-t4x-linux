@@ -17,10 +17,10 @@ expectstate settings.row Allow_apps_from_files
 expectstate settings.value off
 key ok
 expectstate overlay confirm
-shot shots/small-apps-sideload-ask.png
+shot shots/t46s-apps-sideload-ask.png
 key ok
 expectstate overlay none
 expectstate settings.value on
 expectstate cfg.access.sideload on
-shot shots/small-apps-sideload-on.png
+shot shots/t46s-apps-sideload-on.png
 quit

@@ -2806,6 +2806,310 @@ class Acme(unittest.TestCase):
         self.assertEqual(b.post("/access/acme", {"acme": "https://x.example"}, csrf=False).status, 403)
 
 
+def rbytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+def package(path, app_id, version="1.0.0", name=None, pad=0, description="A test app"):
+    """a .t48app made here: the example clock under another id, and pad bytes of noise beside it"""
+    import io, tarfile
+    clock = os.path.join(SHELL_BUILD, "apps", "clock", "clock")
+    man = json.dumps({"id": app_id, "name": name or app_id.title(), "version": version, "api": 1, "exec": "clock",
+                      "description": description, "permissions": ["network"]}).encode()
+    with tarfile.open(path, "w:gz", format=tarfile.USTAR_FORMAT, compresslevel=1) as t:
+        for n, data, mode in (("manifest.json", man, 0o644), ("clock", rbytes(clock), 0o755)) + \
+                ((("noise", os.urandom(pad), 0o644),) if pad else ()):
+            ti = tarfile.TarInfo(app_id + "/" + n)
+            ti.size, ti.mode = len(data), mode
+            t.addfile(ti, io.BytesIO(data))
+    return path
+
+
+def sideload_body(csrf, content, csrf_first=True, filename="x.t48app"):
+    """the upload form as a browser sends it: the token first, then the package"""
+    b = b"----t48sideload"
+    tok = b'--%s\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n%s\r\n' % (b, csrf.encode()) if csrf is not None else b""
+    pkg = b'--%s\r\nContent-Disposition: form-data; name="package"; filename="%s"\r\nContent-Type: application/octet-stream\r\n\r\n' % (
+        b, filename.encode()) + content + b"\r\n"
+    body = (tok + pkg if csrf_first else pkg + tok) + b"--%s--\r\n" % b
+    return body, {"Content-Type": "multipart/form-data; boundary=" + b.decode()}
+
+
+class Sideload(unittest.TestCase):
+    """Apps from a file or an address (issue 134, docs/web.md#apps-from-a-file-or-an-address)"""
+
+    def setUp(self):
+        self.p = Phone(env={"T48_SIDELOAD_SECONDS": "4"}).start()
+        self.addCleanup(self.p.stop)
+        self.b = Browser(self.p).pair()
+        self.work = os.path.join(self.p.installed, ".work")
+        self.pkgs = tempfile.mkdtemp(prefix="t48pkg-")
+        self.addCleanup(shutil.rmtree, self.pkgs, True)
+
+    def waiting(self):
+        return sorted(os.listdir(self.work)) if os.path.isdir(self.work) else []
+
+    def upload(self, content, b=None, **kw):
+        b = b or self.b
+        body, h = sideload_body(b.csrf, content, **kw)
+        return b.request("POST", "/apps/sideload/upload", body, h)
+
+    def peak_kb(self):
+        for l in read("/proc/%d/status" % self.p.proc.pid).splitlines():
+            if l.startswith("VmHWM:"):
+                return int(l.split()[1])
+
+    def test_off(self):
+        b, p = self.b, self.p
+        page = b.get("/apps").body
+        self.assertIn("Installing from a file is off. Turn it on at the phone: Settings, Apps, Allow apps from files.", page)
+        self.assertNotIn("/apps/sideload/upload", page)
+        self.assertNotIn("/apps/sideload/url", page)
+        self.assertEqual(b.get("/apps/sideload").status, 403)
+        for path in ("/apps/sideload/url", "/apps/sideload/confirm", "/apps/sideload/cancel"):
+            self.assertEqual(b.post(path, {"url": "https://example.org/x.t48app"}).status, 403, path)
+        demo = package(os.path.join(self.pkgs, "d.t48app"), "demo")
+        r = self.upload(rbytes(demo))
+        self.assertEqual(r.status, 403)
+        self.assertIn("Installing from a file is off", r.body)
+        self.assertEqual(self.waiting(), [])
+        # the page has no way to turn it on, and a form that tries is refused as unknown
+        self.assertEqual(b.post("/access/sideload", {"sideload": "on"}).status, 404)
+        self.assertIsNone(p.get("access", "sideload"))
+
+    def test_upload_confirm_install(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        page = b.get("/apps").body
+        self.assertIn("Install from a file or address", page)
+        self.assertIn("action='/apps/sideload/upload'", page)
+        # the form's token comes before the file in the form
+        form = page[page.index("action='/apps/sideload/upload'"):]
+        self.assertLess(form.index("name='csrf'"), form.index("name='package'"))
+        demo = package(os.path.join(self.pkgs, "d.t48app"), "demo", "2.5.0", "Demo <b>bold</b>",
+                       description="<script>alert(1)</script>")
+        r = self.upload(rbytes(demo))
+        self.assertEqual(r.status, 303, r.body)
+        self.assertEqual(r.getheader("Location"), "/apps/sideload")
+        self.assertEqual(len(self.waiting()), 1)
+        self.assertTrue(self.waiting()[0].startswith("sideload-") and self.waiting()[0].endswith(".t48app"))
+        self.assertEqual(rbytes(os.path.join(self.work, self.waiting()[0])), rbytes(demo))
+        page = b.get("/apps/sideload").body
+        self.assertIn("Demo &lt;b&gt;bold&lt;/b&gt;", page)        # from the package: text, never HTML
+        self.assertNotIn("<b>bold</b>", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertNotIn("<script>alert", page)
+        self.assertIn("<td>Id</td><td>demo</td>", page)
+        self.assertIn("<td>Version</td><td>2.5.0</td>", page)
+        self.assertIn("<td>Permissions</td><td>network</td>", page)
+        self.assertIn(hashlib.sha256(rbytes(demo)).hexdigest(), page)
+        self.assertIn("From a file: there is no feed to check it against", page)
+        self.assertIn("action='/apps/sideload/confirm'", page)
+        self.assertNotIn("Replaces version", page)
+        r = b.post("/apps/sideload/confirm", {})
+        self.assertEqual(r.status, 303)
+        self.assertEqual(b.flash("/apps"), (False, "demo 2.5.0 installed, from a file."))
+        self.assertTrue(os.access(os.path.join(p.installed, "demo", "clock"), os.X_OK))
+        self.assertIn("demo file", read(os.path.join(p.state, "app-sources")))
+        self.assertEqual(self.waiting(), [])
+        # again, newer: it says what it replaces
+        demo3 = package(os.path.join(self.pkgs, "d3.t48app"), "demo", "3.0.0")
+        self.upload(rbytes(demo3))
+        self.assertIn("Replaces version 2.5.0.", b.get("/apps/sideload").body)
+        # Cancel deletes it
+        b.post("/apps/sideload/cancel", {})
+        self.assertEqual(b.flash("/apps"), (False, "Cancelled: the package is deleted."))
+        self.assertEqual(self.waiting(), [])
+        self.assertEqual(b.post("/apps/sideload/confirm", {}).status, 303)
+        self.assertEqual(b.flash("/apps"), (True, "Nothing is waiting to be installed: upload it again."))
+
+    def test_refusals(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        # an app a feed installed is never replaced: no Install button, and t48-app's reason
+        p.set("feed", "url1", "file://" + os.path.join(FEEDS, "3", "index.json"))
+        r = b.post("/apps/install", {"id": "memo"})
+        self.assertEqual(b.flash("/apps"), (False, "memo installed."))
+        self.upload(rbytes(os.path.join(FEEDS, "4", "memo-1.1.0.t48app")))
+        page = b.get("/apps/sideload").body
+        self.assertIn("memo is installed from 3: remove it first.", page)
+        self.assertNotIn("action='/apps/sideload/confirm'", page)
+        b.post("/apps/sideload/confirm", {})
+        self.assertEqual(b.flash("/apps"), (True, "Not installed: memo is installed from 3: remove it first."))
+        # packages that will not do: said so, and no Install button
+        for f, why in (("evil.t48app", "not a single app folder"), ("link.t48app", "not a plain file or folder"),
+                       (os.path.join("1", "future-3.0.0.t48app"), "needs app API 99")):
+            self.upload(rbytes(os.path.join(FEEDS, f)))
+            page = b.get("/apps/sideload").body
+            self.assertIn(why, page, f)
+            self.assertNotIn("action='/apps/sideload/confirm'", page)
+        self.assertFalse(os.path.exists(os.path.join(p.installed, "evil")))
+        self.assertEqual(len(self.waiting()), 1)    # one at a time: each upload took the place of the last
+        # no file in the form
+        r = self.upload(b"")
+        self.assertEqual(b.flash("/apps"), (True, "Not uploaded: no file chosen, or it is empty."))
+        self.assertEqual(self.waiting(), [])
+
+    def test_streamed_to_disk(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        big = package(os.path.join(self.pkgs, "big.t48app"), "bigapp", pad=30 * 1024 * 1024)
+        self.assertGreater(os.path.getsize(big), 30 * 1024 * 1024)
+        before = self.peak_kb()
+        r = self.upload(rbytes(big))
+        self.assertEqual(r.status, 303, r.body)
+        grew = self.peak_kb() - before
+        self.assertLess(grew, 4096, "the server's peak memory grew %d KB for a 30 MB upload" % grew)
+        self.assertEqual(os.path.getsize(os.path.join(self.work, self.waiting()[0])), os.path.getsize(big))
+        page = b.get("/apps/sideload").body
+        self.assertIn("<td>Id</td><td>bigapp</td>", page)
+        b.post("/apps/sideload/confirm", {})
+        self.assertEqual(b.flash("/apps"), (False, "bigapp 1.0.0 installed, from a file."))
+
+    def test_too_big(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        r = self.upload(b"\0" * (32 * 1024 * 1024 + 70 * 1024))
+        self.assertEqual(r.status, 303)
+        self.assertEqual(b.flash("/apps"), (True, "Not uploaded: the package is over 32 MB."))
+        self.assertEqual(self.waiting(), [])
+
+    def test_token_and_origin_before_the_disk(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        demo = rbytes(os.path.join(FEEDS, "2", "demo-1.1.0.t48app"))
+        for kw in ({"csrf": None}, {"csrf": "0" * 64}, {"csrf_first": False}):
+            body, h = sideload_body(kw.pop("csrf", b.csrf), demo, **kw)
+            r = b.request("POST", "/apps/sideload/upload", body, h)
+            self.assertEqual(r.status, 403)
+            self.assertEqual(self.waiting(), [])
+        body, h = sideload_body(b.csrf, demo)
+        h["Origin"] = "http://evil.example"
+        self.assertEqual(b.request("POST", "/apps/sideload/upload", body, h).status, 403)
+        self.assertEqual(self.waiting(), [])
+        # not paired at all
+        stranger = Browser(p)
+        body, h = sideload_body("", demo)
+        self.assertEqual(stranger.request("POST", "/apps/sideload/upload", body, h).status, 403)
+        self.assertEqual(self.waiting(), [])
+        self.assertIn("form's token is missing or wrong", p.logtext())
+
+    def test_one_browsers_package(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        time.sleep(3.1)                                         # pairing again waits a moment
+        other = Browser(p).pair()
+        self.upload(rbytes(os.path.join(FEEDS, "2", "demo-1.1.0.t48app")))
+        self.assertEqual(len(self.waiting()), 1)
+        name = self.waiting()[0][len("sideload-"):-len(".t48app")]
+        self.assertNotIn(name, b.get("/apps/sideload").body)    # its name is never in a page
+        other.get("/apps")
+        self.assertEqual(other.post("/apps/sideload/confirm", {"name": name}).status, 303)
+        self.assertEqual(other.flash("/apps"), (True, "Nothing is waiting to be installed: upload it again."))
+        self.assertFalse(os.path.exists(os.path.join(p.installed, "demo")))
+        other.post("/apps/sideload/cancel", {})
+        self.assertEqual(len(self.waiting()), 1)                # and cannot cancel it either
+        # signing out deletes it
+        b.post("/logout", {})
+        self.assertEqual(self.waiting(), [])
+
+    def test_expires(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        self.upload(rbytes(os.path.join(FEEDS, "2", "demo-1.1.0.t48app")))
+        self.assertEqual(len(self.waiting()), 1)
+        wait_for(lambda: self.waiting() == [], "the package to expire", 10)
+        self.assertEqual(b.get("/apps/sideload").status, 303)
+        self.assertEqual(b.flash("/apps"), (True, "Nothing is waiting to be installed: upload it again."))
+        # and turning the setting off at the phone deletes one at once
+        self.upload(rbytes(os.path.join(FEEDS, "2", "demo-1.1.0.t48app")))
+        p.set("access", "sideload", "off")
+        wait_for(lambda: self.waiting() == [], "the package to go with the setting", 3)
+
+    def test_left_from_before_deleted_at_start(self):
+        p = Phone()
+        self.addCleanup(p.stop)
+        os.makedirs(os.path.join(p.installed, ".work"))
+        left = os.path.join(p.installed, ".work", "sideload-0123.t48app")
+        with open(left, "w") as f:
+            f.write("x")
+        p.start()
+        self.assertFalse(os.path.exists(left))
+
+    def test_address(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        for u, why in (("http://example.org/x.t48app", "Not downloaded: the address must start with https://"),
+                       ("file:///etc/passwd", "Not downloaded: the address must start with https://")):
+            b.post("/apps/sideload/url", {"url": u})
+            self.assertEqual(b.flash("/apps"), (True, why))
+        b.post("/apps/sideload/url", {"url": "https://example.org/x.t48app", "sha256": "abc"})
+        self.assertEqual(b.flash("/apps"), (True, "Not downloaded: the SHA-256 must be 64 hex digits."))
+        # a feed's address: offered as a feed instead, nothing downloaded
+        r = b.post("/apps/sideload/url", {"url": "https://example.org/apps/index.json"})
+        self.assertEqual(r.status, 200)
+        self.assertIn("Add it under Feeds instead, so its apps get updates.", r.body)
+        self.assertIn("action='/apps/feeds/add'", r.body)
+        self.assertIn("value='https://example.org/apps/index.json'", r.body)
+        self.assertEqual(self.waiting(), [])
+        # a local https server
+        srv_dir = tempfile.mkdtemp(prefix="t48srv-")
+        self.addCleanup(shutil.rmtree, srv_dir, True)
+        pkg = package(os.path.join(srv_dir, "kite.t48app"), "kite", "4.0.0")
+        sha = hashlib.sha256(rbytes(pkg)).hexdigest()
+        key, cert = os.path.join(srv_dir, "key.pem"), os.path.join(srv_dir, "cert.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1",
+                        "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], check=True, capture_output=True)
+
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def __init__(self, *a, **k):
+                super().__init__(*a, directory=srv_dir, **k)
+
+            def log_message(self, *a):
+                pass
+        httpd = http.server.HTTPServer(("127.0.0.1", 0), Quiet)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        url = "https://127.0.0.1:%d/kite.t48app" % httpd.server_address[1]
+        # the server's t48-app trusts the test certificate as the phone trusts its CA list
+        p.proc.terminate()
+        p.proc.wait(5)
+        p.logfile.close()
+        p.env = {"CURL_CA_BUNDLE": cert, "T48_SIDELOAD_SECONDS": "60"}
+        p.start()
+        b = Browser(p).pair()
+        b.post("/apps/sideload/url", {"url": url, "sha256": "0" * 64})
+        self.assertEqual(b.flash("/apps"), (True, "Not downloaded: checksum mismatch."))
+        self.assertEqual(self.waiting(), [])
+        r = b.post("/apps/sideload/url", {"url": url, "sha256": sha.upper()})
+        self.assertEqual(r.getheader("Location"), "/apps/sideload")
+        page = b.get("/apps/sideload").body
+        self.assertIn("<td>Id</td><td>kite</td>", page)
+        self.assertIn(url, page)
+        self.assertIn("Yes, and it matches", page)
+        b.post("/apps/sideload/confirm", {})
+        self.assertEqual(b.flash("/apps"), (False, "kite 4.0.0 installed, from a file."))
+        self.assertIn("kite file", read(os.path.join(p.state, "app-sources")))
+        b.post("/apps/sideload/url", {"url": url})
+        self.assertIn("No: compare the one above", b.get("/apps/sideload").body)
+        b.post("/apps/sideload/url", {"url": url.replace("kite", "none")})
+        self.assertEqual(b.flash("/apps"), (True, "Not downloaded: not found on the server."))
+
+    def test_backup_never_holds_it(self):
+        b, p = self.b, self.p
+        p.set("access", "sideload", "on")
+        self.assertNotIn("sideload", b.post("/backup/download", {"passwords": "yes"}).body)
+        p.set("access", "sideload", "off")
+        text = b.post("/backup/download", {"passwords": "yes"}).body
+        crafted = text.replace("[end]\n", "[config access]\nsideload=on\nweb=on\n[end]\n")
+        b.upload("/backup/restore", {"sure": "yes"}, "b.txt", crafted)
+        self.assertEqual(p.get("access", "sideload"), "off")
+
+
 if __name__ == "__main__":
     if not os.path.exists(WEB):
         sys.exit("no %s: run make first" % WEB)

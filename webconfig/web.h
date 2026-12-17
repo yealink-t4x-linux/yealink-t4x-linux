@@ -27,6 +27,11 @@ extern struct web_options wopt;
 #define MAX_RINGTONE_BODY (2 * 1024 * 1024)   /* /accounts/ringtone: ten seconds of 44.1 kHz stereo WAV */
 #define MAX_APP_FILE_BODY (APP_FILE_MAX + 64 * 1024)   /* /apps/file: an app's file (shell.h), and the form around it */
 #define DRAIN_BODY (16 * 1024 * 1024)         /* a ringtone bigger than that is read and dropped, to say so on the page */
+/* /apps/sideload/upload (issue 134): a package and the form around it, streamed to a file
+ * rather than held in memory. Up to SIDELOAD_DRAIN, a bigger one is read and dropped, to say so */
+#define SIDELOAD_BODY (T48_MAX_PACKAGE + 64 * 1024)
+#define SIDELOAD_DRAIN (2 * SIDELOAD_BODY)
+#define SIDELOAD_MS (10LL * 60 * 1000)        /* a package waiting to be installed is deleted after this */
 
 struct session {
     char token[65];       /* the cookie; "" for a free slot */
@@ -36,6 +41,11 @@ struct session {
     char flash[400];      /* what the last change did, shown once on the next page */
     int flash_bad;
     int secure;           /* its cookie was last set over HTTPS */
+    /* a package waiting on the confirm page (issue 134): its random name, never in a form */
+    char sideload[33];    /* "" for none: the file is .work/sideload-NAME.t48app in the apps folder */
+    long long sideload_at;
+    char sideload_url[256];   /* where it was downloaded from, "" for an upload */
+    int sideload_sha;     /* a SHA-256 was given for it, and matched */
 };
 
 /* a connection: plain, or TLS once tls_accept has done the handshake */
@@ -55,6 +65,8 @@ struct req {
     int nf;
     struct session *s;    /* NULL: not paired */
     int too_big;          /* a ringtone or an app's file over its limit: read, dropped, and said so */
+    long clen;            /* Content-Length */
+    int stream;           /* /apps/sideload/upload: the body is not read yet; body holds what came with the head */
 };
 
 /* ---------- wav.c ---------- */
@@ -93,6 +105,12 @@ int web_acme_busy(void);                                   /* the ACME client is
 void web_acme_stop(void);                                  /* stop it and wait for it: an upload wins */
 void web_cert_reload(void);                                /* look at the folder again now, after a change */
 void redirect_plain(struct req *r, const char *path);      /* to path over plain HTTP, at the name the browser used */
+void web_plain(struct req *r, int status, const char *text);   /* a short page that says one thing */
+void web_random_hex(char *out, int bytes);                 /* 2 * bytes hex digits, from the kernel's random source */
+long long web_now_ms(void);
+/* the rest of a streamed request's body (r->stream), as it arrives: 0 at its end, -1 if it stopped.
+ * Each piece goes to fn, which returns 0 to go on. A piece may wait up to 20 s. */
+int read_body(struct req *r, int (*fn)(void *arg, const char *p, size_t n), void *arg);
 
 /* run a program and wait up to wait_ms for it; its output (both kinds) in out.
  * The exit status, or -1. With wait_ms 0 it is left running by itself, after
@@ -143,6 +161,12 @@ struct route {
 };
 extern const struct route routes[];
 void page_overview(struct req *r);
+/* apps from a file or an address (issue 134, docs/web.md) */
+int sideload_on(void);                         /* Allow apps from files, which only the phone's screen turns on */
+long long sideload_ms(void);                   /* how long a package waits: SIDELOAD_MS */
+void sideload_forget(struct session *s);       /* its waiting package, deleted */
+void sideload_init(void);                      /* at start: every waiting package left from before, deleted */
+void sideload_upload(struct req *r);           /* POST /apps/sideload/upload, paired and from our page, body not yet read */
 
 const char *web_theme(void);   /* the theme the phone is in, for <html data-theme> */
 
