@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""fakesip.py SOCKET AOR...: stands in for baresip's control socket in the small-screen tests,
+"""fakesip.py SOCKET [AOR...]: stands in for baresip's control socket in the small-screen tests,
 so that the call screens can be reached with no SIP service. Every account is registered. A
 call that is dialled rings for a second and a half and is answered. A line written to
 SOCKET.cmd is done and the file removed:
@@ -73,7 +73,7 @@ def send(c, **kw):
 def new_call(direction, number, name=""):
     global serial
     serial += 1
-    call = dict(event=True, id=f"call-{serial}", direction=direction, accountaor=aors[0],
+    call = dict(event=True, id=f"call-{serial}", direction=direction, accountaor=aors[0] if aors else "",
                 peeruri=f"sip:{number}@pbx.example.org", param="", **tls)
     if name:
         call["peerdisplayname"] = name

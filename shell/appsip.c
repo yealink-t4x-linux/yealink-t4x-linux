@@ -18,12 +18,19 @@
  * front (docs/app-protocol.md#calls). It never reaches the phone's screens
  * or its call list; phone.c only puts its sound where it should be and
  * lights the lamps. It ends when the app leaves the front or ends. A call
- * to an app's account is turned away busy: apps do not answer calls. */
+ * to an app's account is turned away busy: apps do not answer calls.
+ *
+ * baresip runs only while there is an account: the phone's own, or an
+ * app's. While an app holds one, a file says so (opt.app_accounts,
+ * /run/t48-app-accounts), and the sip service starts baresip for it with
+ * no account of the phone's (t48-sip). */
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 #include "shell.h"
 
 #define PENDING 16   /* requests waiting for their answer */
@@ -55,6 +62,30 @@ static unsigned req_seq;
 /* sipreq commands waiting for their answer, oldest first: the seq of each */
 static unsigned reqs_q[PENDING];
 static int nreqs_q;
+
+/* The file kept while the app holds an account, so that SIP runs for it on
+ * a phone with no account of its own. Holds the app's id. */
+static void mark(void)
+{
+    static int was = -1;   /* -1: not known, at start: a file left from before goes */
+    int any = 0;
+    for (int i = 0; i < T48_APP_ACCOUNTS; i++) any |= S[i].used;
+    if (any == was || !opt.app_accounts) return;
+    was = any;
+    if (any) {
+        FILE *f = fopen(opt.app_accounts, "w");
+        if (f) {
+            fprintf(f, "%s\n", owner);
+            fclose(f);
+        } else {
+            logmsg("app %s: %s: %s", owner, opt.app_accounts, strerror(errno));
+        }
+    } else if (unlink(opt.app_accounts) < 0 && errno != ENOENT) {
+        logmsg("%s: %s", opt.app_accounts, strerror(errno));
+    }
+}
+
+void appsip_init(void) { mark(); }
 
 static void tell(int slot, int state, const char *why)
 {
@@ -145,6 +176,7 @@ void appsip_account(const struct t48_msg_account *a)
         logmsg("app %s: account %d removed", owner, i);
         tell(i, T48_ACCOUNT_OFF, NULL);
         S[i].aor[0] = 0;
+        mark();
         return;
     }
     take(m.user, a->user, sizeof m.user);
@@ -180,6 +212,7 @@ void appsip_account(const struct t48_msg_account *a)
         logmsg("app %s: account %d (%s) refused: %s", owner, i, S[i].aor, why);
         tell(i, T48_ACCOUNT_REFUSED, why);
         S[i].aor[0] = 0;
+        mark();
         return;
     }
 
@@ -202,6 +235,7 @@ void appsip_account(const struct t48_msg_account *a)
     }
     S[i].used = 1;
     logmsg("app %s: account %d is %s", owner, i, S[i].aor);
+    mark();
     /* with baresip not there yet, or starting again, it waits and is added when it is */
     if (sipc_connected()) add(i);
     else tell(i, T48_ACCOUNT_FAILED, "No service");
@@ -599,6 +633,7 @@ void appsip_gone(void)
         logmsg("app %s: its accounts removed", owner);
     }
     memset(S, 0, sizeof S);
+    mark();
     memset(req, 0, sizeof req);
     nadds = nreqs_q = 0;
     owner[0] = 0;
