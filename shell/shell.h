@@ -525,6 +525,7 @@ int manifest_category(const char *name);   /* its place in that list; 0 (General
  * settings file; key is the setting that holds it, "" for the official one */
 #define T48_FEEDS 8
 #define T48_FEED_APPS 256                          /* apps from all the feeds together */
+#define T48_MAX_PACKAGE (32L * 1024 * 1024)   /* the largest .t48app t48-app takes; the web page's upload too */
 #define T48_LIST_MAX (T48_FEED_APPS + MAX_APPS)    /* the most t48-app list gives: the Apps screen and page take all */
 #define T48_FEED_NAME 24   /* the most a feed's name may be */
 struct t48_feed { char url[256]; char key[8]; char name[T48_FEED_NAME + 1]; };   /* name: the owner's, or empty */

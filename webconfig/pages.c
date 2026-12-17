@@ -17,6 +17,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 #include "web.h"
@@ -1497,10 +1498,10 @@ static void post_history_clear(struct req *r)
 
 /* ---------- apps: t48-app does the work (shell/pkg.c, docs/apps.md) ---------- */
 
-/* from: install from that feed (by name), not the first that has it; NULL for the usual */
-static int app_command_from(const char *verb, const char *id, const char *from, char *out, size_t n, int wait_ms)
+/* t48-app --machine with the usual folders, then args (up to 6, NULL at the end) */
+static int app_run(const char *const *args, char *out, size_t n, int wait_ms)
 {
-    char *argv[18];
+    char *argv[20];
     int k = 0;
     argv[k++] = (char *)wopt.appcmd;
     argv[k++] = "--apps"; argv[k++] = (char *)opt.apps;
@@ -1508,11 +1509,28 @@ static int app_command_from(const char *verb, const char *id, const char *from, 
     argv[k++] = "--data"; argv[k++] = (char *)opt.data;
     argv[k++] = "--state"; argv[k++] = (char *)opt.state;   /* where what the feed offers is kept (issue #80) */
     argv[k++] = "--machine";
-    if (from) { argv[k++] = "--from"; argv[k++] = (char *)from; }
-    argv[k++] = (char *)verb;
-    if (id) argv[k++] = (char *)id;
+    for (int i = 0; args[i] && i < 6; i++) argv[k++] = (char *)args[i];
     argv[k] = NULL;
     return run_program(argv, wait_ms, out, n, 0);
+}
+
+/* from: install from that feed (by name), not the first that has it; NULL for the usual */
+static int app_command_from(const char *verb, const char *id, const char *from, char *out, size_t n, int wait_ms)
+{
+    const char *args[6] = {0};
+    int k = 0;
+    if (from) { args[k++] = "--from"; args[k++] = from; }
+    args[k++] = verb;
+    if (id) args[k++] = id;
+    return app_run(args, out, n, wait_ms);
+}
+
+/* t48-app's own words for why it failed: its "error" line */
+static void app_why(const char *out, char *why, size_t n)
+{
+    why[0] = 0;
+    for (const char *p = out; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL)
+        if (!strncmp(p, "error ", 6)) snprintf(why, n, "%.*s", (int)strcspn(p + 6, "\n"), p + 6);
 }
 
 static int app_command(const char *verb, const char *id, char *out, size_t n, int wait_ms)
@@ -1829,6 +1847,27 @@ static void page_apps(struct req *r)
         H("<div class='actions'><button class='primary' type='submit'>Add feed</button></div></form>");
     } else H("<p class='dim'>%d feeds, the most there can be.</p>", T48_FEEDS);
     H("</div>");
+
+    /* apps from a file or an address (issue 134): turned on at the phone alone */
+    H("<div class='card' id='sideload'><h2>Install from a file or address</h2>");
+    if (!sideload_on()) {
+        H("<p class='dim'>Installing from a file is off. Turn it on at the phone: Settings, Apps, Allow apps from files.</p></div>");
+        page_end(r);
+        return;
+    }
+    H("<p class='note warn'>An app from a file has no feed to check it against, and gets no updates. Install only what you trust.</p>");
+    if (r->s->sideload[0]) H("<p>A package is waiting: <a href='/apps/sideload'>check it and install</a>.</p>");
+    /* the token is the form's first part, so the server checks it before it writes the file */
+    form_begin(r, "/apps/sideload/upload", "enctype='multipart/form-data' class='sub'");
+    H("<label class='field wide'><span>Package</span><input name='package' type='file' accept='.t48app' required>"
+      "<small>A .t48app file, up to %d MB. Nothing is installed until you confirm.</small></label>", (int)(T48_MAX_PACKAGE / 1024 / 1024));
+    H("<div class='actions'><button class='primary' type='submit'>Upload</button></div></form>");
+    form_begin(r, "/apps/sideload/url", "class='sub'");
+    H("<label class='field wide'><span>Address</span><input name='url' type='url' maxlength='250' placeholder='https://example.org/apps/hello-1.0.0.t48app' required>"
+      "<small>The phone downloads it, over HTTPS only.</small></label>"
+      "<label class='field wide'><span>SHA-256</span><input name='sha256' maxlength='64' pattern='[0-9A-Fa-f]{64}' class='mono'>"
+      "<small>Optional. If given, the package must match it.</small></label>");
+    H("<div class='actions'><button class='primary' type='submit'>Download</button></div></form></div>");
     page_end(r);
 }
 
@@ -1965,6 +2004,369 @@ static void post_feed_remove(struct req *r)
         flash(r, 0, "Feed removed.");
     }
     redirect(r, "/apps");
+}
+
+/* ---------- apps from a file or an address (issue 134, docs/web.md#apps-from-a-file-or-an-address) ---------- */
+
+int sideload_on(void) { return !strcmp(cfg_str("access", "sideload", "off"), "on"); }
+
+long long sideload_ms(void)
+{
+#ifdef T48_TEST
+    if (getenv("T48_SIDELOAD_SECONDS")) return atoll(getenv("T48_SIDELOAD_SECONDS")) * 1000;   /* the tests' own */
+#endif
+    return SIDELOAD_MS;
+}
+
+#define SIDELOAD_OFF "Installing from a file is off. Turn it on at the phone: Settings, Apps, Allow apps from files"
+
+/* the folder waiting packages are kept in: .work in the folder apps are installed to */
+static void sideload_dir(char *out, size_t n)
+{
+    snprintf(out, n, "%.*s/.work", (int)strcspn(opt.apps, ":"), opt.apps);
+}
+
+static void sideload_path(const struct session *s, const char *ext, char *out, size_t n)
+{
+    char d[300];
+    sideload_dir(d, sizeof d);
+    snprintf(out, n, "%s/sideload-%s.%s", d, s->sideload, ext);
+}
+
+void sideload_forget(struct session *s)
+{
+    char p[400];
+    if (!s->sideload[0]) return;
+    sideload_path(s, "t48app", p, sizeof p);
+    unlink(p);
+    sideload_path(s, "part", p, sizeof p);
+    unlink(p);
+    s->sideload[0] = 0;
+    s->sideload_url[0] = 0;
+    s->sideload_sha = 0;
+}
+
+void sideload_init(void)
+{
+    char d[300], p[600];
+    sideload_dir(d, sizeof d);
+    DIR *dir = opendir(d);
+    struct dirent *e;
+    while (dir && (e = readdir(dir)))
+        if (!strncmp(e->d_name, "sideload-", 9)) { snprintf(p, sizeof p, "%s/%s", d, e->d_name); unlink(p); }
+    if (dir) closedir(dir);
+}
+
+/* a new waiting package for this browser, in place of the one before: its path */
+static int sideload_new(struct req *r, const char *ext, char *path, size_t n)
+{
+    char d[300];
+    sideload_forget(r->s);
+    sideload_dir(d, sizeof d);
+    char parent[300];
+    snprintf(parent, sizeof parent, "%.*s", (int)strcspn(opt.apps, ":"), opt.apps);
+    mkdir(parent, 0755);
+    if (mkdir(d, 0700) < 0 && errno != EEXIST) return -1;
+    web_random_hex(r->s->sideload, 16);
+    r->s->sideload_at = web_now_ms();
+    sideload_path(r->s, ext, path, n);
+    return 0;
+}
+
+/* this browser's waiting package, if it has one still: 1 and its path */
+static int sideload_have(struct req *r, char *path, size_t n)
+{
+    if (!r->s->sideload[0]) return 0;
+    if (web_now_ms() - r->s->sideload_at > sideload_ms()) { sideload_forget(r->s); return 0; }
+    sideload_path(r->s, "t48app", path, n);
+    if (access(path, R_OK) < 0) { sideload_forget(r->s); return 0; }
+    return 1;
+}
+
+/* is this the address of a feed, rather than of a package? */
+static int feed_address(const char *u)
+{
+    size_t n = strcspn(u, "?#");
+    return n >= 10 && !strncmp(u + n - 10, "index.json", 10);
+}
+
+static void post_sideload_url(struct req *r)
+{
+    static char out[8192];
+    char u[256], sha[80], path[400], why[200];
+    if (!sideload_on()) { web_plain(r, 403, SIDELOAD_OFF); return; }
+    if (!line(r, "url", u, sizeof u) || strncmp(u, "https://", 8) || strlen(u) < 12 || strchr(u, ' ')) {
+        flash(r, 1, "Not downloaded: the address must start with https://");
+        redirect(r, "/apps");
+        return;
+    }
+    if (!line(r, "sha256", sha, sizeof sha) || (sha[0] && (strlen(sha) != 64 || strspn(sha, "0123456789abcdefABCDEF") != 64))) {
+        flash(r, 1, "Not downloaded: the SHA-256 must be 64 hex digits.");
+        redirect(r, "/apps");
+        return;
+    }
+    if (feed_address(u)) {
+        /* a feed: its apps would get updates from it, which a package from an address never does */
+        page_begin(r, "Apps", "/apps");
+        H("<div class='card'><h2>This is a feed</h2><p>Add it under Feeds instead, so its apps get updates.</p>"
+          "<p class='mono small'>%s</p>", u);
+        form_begin(r, "/apps/feeds/add", NULL);
+        H("<input type='hidden' name='url' value='%s'><div class='actions'><button class='primary' type='submit'>Add as a feed</button>"
+          " <a class='button' href='/apps'>Back</a></div></form></div>", u);
+        page_end(r);
+        return;
+    }
+    if (sideload_new(r, "t48app", path, sizeof path) < 0) {
+        flash(r, 1, "Not downloaded: cannot write to the apps folder.");
+        redirect(r, "/apps");
+        return;
+    }
+    const char *args[] = {"fetch", u, path, sha[0] ? "--sha256" : NULL, sha[0] ? sha : NULL, NULL};
+    int st = app_run(args, out, sizeof out, 180000);
+    if (st != 0) {
+        app_why(out, why, sizeof why);
+        logmsg("sideload: download failed");
+        sideload_forget(r->s);
+        flash(r, 1, "Not downloaded: %s.", why[0] ? why : "the download did not finish");
+        redirect(r, "/apps");
+        return;
+    }
+    snprintf(r->s->sideload_url, sizeof r->s->sideload_url, "%s", u);
+    r->s->sideload_sha = sha[0] != 0;
+    logmsg("sideload: a package downloaded, waiting to be confirmed");
+    redirect(r, "/apps/sideload");
+}
+
+/* what is in the waiting package (t48-app inspect), and Install or Cancel */
+static void page_sideload(struct req *r)
+{
+    static char out[8192];
+    char path[400], why[200];
+    if (!sideload_on()) { web_plain(r, 403, SIDELOAD_OFF); return; }
+    if (!sideload_have(r, path, sizeof path)) {
+        flash(r, 1, "Nothing is waiting to be installed: upload it again.");
+        redirect(r, "/apps");
+        return;
+    }
+    const char *args[] = {"inspect", path, NULL};
+    int st = app_run(args, out, sizeof out, 60000);
+    page_begin(r, "Install an app", "/apps");
+    H("<div class='card'>");
+    if (st != 0) {
+        app_why(out, why, sizeof why);
+        H("<h2>Not an app that can be installed</h2><p class='flash bad'>%s</p>", why[0] ? why : "t48-app did not finish");
+    } else {
+        /* one field a line, a tab after its name (shell/pkg.c). All of it is from the package: shown as text */
+        static const char *const keys[] = {"name", "id", "version", "category", "permissions", "module_of", "description",
+                                           "size", "unpacked", "sha256", "installed", "source", "refused"};
+        static const char *const labels[] = {"Name", "Id", "Version", "Category", "Permissions", "Module of", "Description",
+                                             "Size", "Unpacked", "SHA-256"};
+        char v[13][200];
+        memset(v, 0, sizeof v);
+        for (char *p = out; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL) {
+            size_t len = strcspn(p, "\n"), kl = strcspn(p, "\t\n");
+            if (p[kl] != '\t') continue;
+            for (unsigned k = 0; k < sizeof keys / sizeof keys[0]; k++)
+                if (strlen(keys[k]) == kl && !strncmp(p, keys[k], kl))
+                    snprintf(v[k], sizeof v[k], "%.*s", (int)(len - kl - 1), p + kl + 1);
+        }
+        H("<h2>%s</h2><table class='list'><tbody>", v[0]);
+        for (int k = 0; k < 10; k++) {
+            if (!v[k][0] || !strcmp(v[k], "-")) continue;
+            if (k == 7 || k == 8) H("<tr><td>%s</td><td>%l KB</td></tr>", labels[k], (atol(v[k]) + 1023) / 1024);
+            else H("<tr><td>%s</td><td%r>%s</td></tr>", labels[k], k == 9 ? " class='mono small'" : "", v[k]);
+        }
+        if (r->s->sideload_url[0]) {
+            H("<tr><td>From</td><td class='mono small'>%s</td></tr>", r->s->sideload_url);
+            H("<tr><td>SHA-256 given</td><td>%s</td></tr>", r->s->sideload_sha ? "Yes, and it matches" : "No: compare the one above with what its author gives");
+        }
+        H("</tbody></table>");
+        H("<p class='note warn'>From a file: there is no feed to check it against, and it gets no updates.</p>");
+        if (strcmp(v[10], "no") && strcmp(v[10], "-") && v[10][0]) H("<p class='note'>Replaces version %s.</p>", v[10]);
+        if (strcmp(v[12], "-") && v[12][0]) H("<p class='flash bad'>%s.</p>", v[12]);
+        else {
+            form_begin(r, "/apps/sideload/confirm", "class='inline'");
+            H("<button class='primary' type='submit'>Install</button></form> ");
+        }
+    }
+    form_begin(r, "/apps/sideload/cancel", "class='inline'");
+    H("<button type='submit'>Cancel</button></form></div>");
+    page_end(r);
+}
+
+static void post_sideload_confirm(struct req *r)
+{
+    static char out[8192];
+    char path[400], why[200], id[64] = "", version[32] = "";
+    if (!sideload_on()) { web_plain(r, 403, SIDELOAD_OFF); return; }
+    if (!sideload_have(r, path, sizeof path)) {
+        flash(r, 1, "Nothing is waiting to be installed: upload it again.");
+        redirect(r, "/apps");
+        return;
+    }
+    const char *args[] = {"install", path, NULL};
+    int st = app_run(args, out, sizeof out, 180000);
+    sideload_forget(r->s);
+    for (char *p = out; p && *p; p = strchr(p, '\n'), p = p ? p + 1 : NULL)
+        if (!strncmp(p, "done ", 5)) sscanf(p + 5, "%63s %31s", id, version);
+    if (st == 0 && manifest_id_ok(id)) {
+        logmsg("sideload: %s installed", id);
+        flash(r, 0, "%s %s installed, from a file.", id, version);
+    } else {
+        app_why(out, why, sizeof why);
+        logmsg("sideload: not installed");
+        flash(r, 1, "Not installed: %s.", why[0] ? why : "installer did not finish");
+    }
+    redirect(r, "/apps");
+}
+
+static void post_sideload_cancel(struct req *r)
+{
+    if (!sideload_on()) { web_plain(r, 403, SIDELOAD_OFF); return; }
+    if (r->s->sideload[0]) flash(r, 0, "Cancelled: the package is deleted.");
+    sideload_forget(r->s);
+    redirect(r, "/apps");
+}
+
+/* The upload, streamed (issue 134). Pairing and the Origin are checked already; the
+ * form's token is its first part, checked before anything is written. The body goes to
+ * sideload-NAME.part, then the package part is cut out of it to sideload-NAME.t48app. */
+struct upload { int fd; long wrote; };
+
+static int upload_write(void *arg, const char *p, size_t n)
+{
+    struct upload *u = arg;
+    if (u->fd < 0) return 0;   /* dropping it */
+    if (write(u->fd, p, n) != (ssize_t)n) return -1;
+    u->wrote += (long)n;
+    return 0;
+}
+
+/* where in fd the needle is, searching len bytes from off; -1 if not there */
+static long find_in_file(int fd, long off, long len, const char *needle, size_t nn, int last)
+{
+    static char buf[16 * 1024];
+    long found = -1;
+    while (len > 0) {
+        size_t want = len < (long)sizeof buf ? (size_t)len : sizeof buf;
+        ssize_t k = pread(fd, buf, want, off);
+        if (k <= 0) break;
+        for (ssize_t i = 0; i + (ssize_t)nn <= k; i++)
+            if (!memcmp(buf + i, needle, nn)) { found = off + i; if (!last) return found; }
+        if ((size_t)k < want || (size_t)k <= nn) break;
+        off += k - (long)nn + 1;
+        len -= k - (long)nn + 1;
+    }
+    return found;
+}
+
+void sideload_upload(struct req *r)
+{
+    char b[200], part[400], pkg[400], why[120] = "";
+    if (!sideload_on()) { web_plain(r, 403, SIDELOAD_OFF); return; }
+    const char *bp = strstr(r->ctype, "boundary=");
+    if (strncasecmp(r->ctype, "multipart/form-data", 19) || !bp) { web_plain(r, 400, "Bad request"); return; }
+    bp += 9;
+    size_t bl = *bp == '"' ? strcspn(bp + 1, "\"") : strcspn(bp, "; ");
+    if (*bp == '"') bp++;
+    if (!bl || bl > 70) { web_plain(r, 400, "Bad request"); return; }
+    snprintf(b, sizeof b, "\r\n--%.*s", (int)bl, bp);
+
+    /* too big: read to the end and dropped, so the page can say why */
+    if (r->clen > SIDELOAD_BODY) {
+        if (r->clen > SIDELOAD_DRAIN) { web_plain(r, 413, "Too large"); return; }
+        struct upload u = {-1, 0};
+        if (read_body(r, upload_write, &u) < 0) { web_plain(r, 400, "Bad request"); return; }
+        flash(r, 1, "Not uploaded: the package is over %d MB.", (int)(T48_MAX_PACKAGE / 1024 / 1024));
+        redirect(r, "/apps");
+        return;
+    }
+    /* the first part, the form's token: what came with the head, and more until it ends */
+    static char first[8192];
+    size_t have = r->blen < sizeof first - 1 ? r->blen : sizeof first - 1;
+    memcpy(first, r->body, have);
+    char *end = NULL;
+    while (!(end = strstr(first + 2 < first + have ? first + 2 : first, b)) && have < sizeof first - 1 && r->blen < (size_t)r->clen) {
+        long want = r->clen - (long)r->blen;
+        if (want > (long)(sizeof first - 1 - have)) want = (long)(sizeof first - 1 - have);
+        /* one piece at a time, into first */
+        struct conn *c = &r->c;
+        ssize_t k = conn_recv(c, first + have, (size_t)want, web_now_ms() + 20000);
+        if (k <= 0) { web_plain(r, 400, "Bad request"); return; }
+        have += (size_t)k;
+        r->blen += (size_t)k;
+        first[have] = 0;
+    }
+    first[have] = 0;
+    const char *tok = NULL;
+    if (end && !strncmp(first, b + 2, strlen(b) - 2) && strstr(first, "name=\"csrf\"") && strstr(first, "name=\"csrf\"") < end) {
+        tok = strstr(first, "\r\n\r\n");
+        if (tok && tok < end) { tok += 4; *end = 0; } else tok = NULL;
+    }
+    int ok = tok && strlen(r->s->csrf) == strlen(tok) && !strcmp(r->s->csrf, tok);
+    if (end) *end = '\r';
+    if (!ok) {
+        logmsg("refused %s from %s: the form's token is missing or wrong", r->path, r->peer);
+        web_plain(r, 403, "Form expired. Reload the page and try again.");
+        return;
+    }
+    /* room for the body and the package cut out of it */
+    struct statvfs vfs;
+    char d[300];
+    sideload_dir(d, sizeof d);
+    snprintf(part, sizeof part, "%.*s", (int)strcspn(opt.apps, ":"), opt.apps);
+    if (statvfs(part, &vfs) == 0 && vfs.f_blocks > 0 &&
+        (unsigned long long)vfs.f_bavail * vfs.f_frsize < (unsigned long long)r->clen * 2 + 1024 * 1024) {
+        struct upload u = {-1, 0};
+        if (read_body(r, upload_write, &u) < 0) { web_plain(r, 400, "Bad request"); return; }
+        flash(r, 1, "Not uploaded: not enough room on the phone.");
+        redirect(r, "/apps");
+        return;
+    }
+    if (sideload_new(r, "part", part, sizeof part) < 0) { web_plain(r, 500, "Cannot write to the apps folder"); return; }
+    sideload_path(r->s, "t48app", pkg, sizeof pkg);
+    struct upload u = {open(part, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600), 0};
+    if (u.fd < 0 || upload_write(&u, first, have) < 0 || read_body(r, upload_write, &u) < 0) {
+        if (u.fd >= 0) close(u.fd);
+        sideload_forget(r->s);
+        web_plain(r, 400, "Upload stopped");
+        return;
+    }
+    close(u.fd);
+    /* the package part: after its head, up to the boundary that ends it */
+    int fd = open(part, O_RDONLY | O_CLOEXEC);
+    long size = u.wrote, start = -1, stop = -1;
+    if (fd >= 0) {
+        long p2 = find_in_file(fd, 0, size < 65536 ? size : 65536, "name=\"package\"", 14, 0);
+        if (p2 >= 0) start = find_in_file(fd, p2, 4096, "\r\n\r\n", 4, 0);
+        if (start >= 0) start += 4;
+        long tail = size - start < 8192 ? size - start : 8192;
+        if (start >= 0) stop = find_in_file(fd, size - tail, tail, b, strlen(b), 1);
+    }
+    if (start < 0 || stop < start) snprintf(why, sizeof why, "the form had no package in it");
+    else if (stop == start) snprintf(why, sizeof why, "no file chosen, or it is empty");
+    if (!why[0]) {
+        int out = open(pkg, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        static char buf[64 * 1024];
+        long at = start;
+        while (out >= 0 && at < stop) {
+            ssize_t k = pread(fd, buf, stop - at < (long)sizeof buf ? (size_t)(stop - at) : sizeof buf, at);
+            if (k <= 0 || write(out, buf, (size_t)k) != k) break;
+            at += k;
+        }
+        if (out < 0 || at != stop) snprintf(why, sizeof why, "cannot write it on the phone");
+        if (out >= 0) close(out);
+    }
+    if (fd >= 0) close(fd);
+    unlink(part);
+    if (why[0]) {
+        sideload_forget(r->s);
+        flash(r, 1, "Not uploaded: %s.", why);
+        redirect(r, "/apps");
+        return;
+    }
+    logmsg("sideload: a package uploaded (%ld bytes), waiting to be confirmed", stop - start);
+    redirect(r, "/apps/sideload");
 }
 
 /* ---------- access: SSH and its keys (docs/access.md), and this page itself ---------- */
@@ -2787,6 +3189,10 @@ const struct route routes[] = {
     {"POST", "/apps/feeds/add", post_feed_add},
     {"POST", "/apps/feeds/remove", post_feed_remove},
     {"POST", "/apps/feeds/name", post_feed_name},
+    {"GET", "/apps/sideload", page_sideload},
+    {"POST", "/apps/sideload/url", post_sideload_url},
+    {"POST", "/apps/sideload/confirm", post_sideload_confirm},
+    {"POST", "/apps/sideload/cancel", post_sideload_cancel},
     {"GET", "/access", page_access},
     {"POST", "/access/ssh", post_access_ssh},
     {"POST", "/access/key-add", post_key_add},

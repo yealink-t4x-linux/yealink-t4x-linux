@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Allow apps from files (issue 134, docs/apps.md#apps-from-a-file-or-an-address): a switch on
+# the Apps page under Feeds, off at first, that asks before it turns on and not before it
+# turns off. It is kept in access as sideload, which the web setup page only reads.
+# What t48-app does with a file or an address is tests/sideload.sh.
+wait 200
+key ok
+expect launcher
+key right
+key right
+key ok
+expectstate settings.page store
+waitstate store loaded 5000
+# the built-in apps, Refresh, Feeds, Allow apps from files
+expectstate settings.rows 5
+key down
+key down
+key down
+key down
+expectstate settings.row Allow_apps_from_files
+expectstate settings.value off
+expectstate cfg.access.sideload (unset)
+key ok
+expectstate overlay confirm
+expectstate overlay.title Allow_apps_from_files?
+shot shots/apps-sideload-ask.png
+# no: nothing changes
+key x
+expectstate overlay none
+expectstate settings.value off
+expectstate cfg.access.sideload (unset)
+key ok
+expectstate overlay confirm
+key ok
+expectstate overlay none
+expectstate settings.row Allow_apps_from_files
+expectstate settings.value on
+expectstate cfg.access.sideload on
+shot shots/apps-sideload-on.png
+# off again: no question
+key ok
+expectstate overlay none
+expectstate settings.value off
+expectstate cfg.access.sideload off
+quit

@@ -68,7 +68,23 @@ A module extends one app and is run by it, never by the shell ([app-protocol.md]
 4. The package must hold one folder, named with a proper app id, with only plain files and folders inside it: no links, no devices, nothing that climbs out with `..`. The shell unpacks the tar itself rather than trusting a tar program with that.
 5. The manifest inside must read properly, have the id the feed said, an API level this shell speaks, and a program to run. A module's app must be installed, and an app may not replace a module of the same id, nor a module an app.
 
+6. A package from a file or an address never takes the place of an app a feed installed (one with no record counts as the official feed's): "memo is installed from Official: remove it first". An app installed from a file can be replaced from a file: that is how one is updated.
+
 Only then is the app moved into `/data/apps` with a rename, so a half-installed app is never visible, and a failed update leaves the old version in place.
+
+## Apps from a file or an address
+
+An app that is in no feed can be installed from the web setup page, without SSH ([web.md](web.md#apps-from-a-file-or-an-address)): a `.t48app` uploaded from the browser, or the `https://` address of one, which the phone downloads. Both end on the same page that says what is in the package before anything is installed.
+
+- **Off at first.** Settings, Apps, **Allow apps from files**, under Feeds, turns it on. Only the phone's own screen can, and it asks first: "Apps from files have no feed to check them against". It is kept in `access` as `sideload` ([settings.md](settings.md#the-files)), which no backup holds, so a restore can never turn it on.
+- **The same checks as any install** ([above](#what-is-checked-before-an-app-is-installed)), except the feed's size and SHA-256. An address must be `https://`, and so must every redirect; with a SHA-256 given, the package must match it.
+- **Recorded as a file.** The address is not kept. Only the official feed can update such an app, if it has it, as for one copied to the phone by hand; an added feed never can.
+- Over SSH nothing changes: `t48-app install FILE` works whatever the setting says. Someone with SSH is root already.
+
+| | |
+|---|---|
+| ![Allow apps from files asks first](img/apps-sideload-ask.png) | ![Allow apps from files on](img/apps-sideload-on.png) |
+| ![the same on a T46S](img/t46s-apps-sideload-ask.png) | ![on, on a T46S](img/t46s-apps-sideload-on.png) |
 
 ## The feed
 
@@ -91,6 +107,9 @@ t48-app list                  # installed, and what the feeds have, with each ap
 t48-app install hello         # from the first feed that has it
 t48-app --from yealink-t4x-linux.github.io install hello   # from that feed, by its name in list: for an app not installed
 t48-app install /tmp/my-0.1.0.t48app    # a file copied to the phone: no checksum to check it against
+t48-app install https://example.org/my-0.1.0.t48app --sha256 HEX   # downloaded over https, then as a file; --sha256 optional
+t48-app inspect /tmp/my-0.1.0.t48app    # what is in it and whether it would install; nothing is installed
+t48-app fetch https://example.org/my-0.1.0.t48app /tmp/my.t48app   # the download alone, for the web setup page
 t48-app update                # everything its feed has a newer version of
 t48-app update hello
 t48-app remove hello
@@ -102,6 +121,8 @@ t48-app --feed https://example.org/apps/index.json list    # that feed instead o
 
 Each time `t48-app` reads the feeds it keeps what each offers in `/data/phone/app-offers` (a feed it could not read keeps what it offered last time). The home screen and the web setup page count updates from that against what is installed, so the count goes as soon as an app is updated or removed. The daily check ([install.md](install.md#the-daily-check)) runs `t48-app check` once a night; nothing is installed by itself.
 
+`inspect --machine` gives one line per field, a tab after its name: `id`, `name`, `version`, `category`, `permissions`, `module_of`, `description`, `size` and `unpacked` (bytes), `sha256`, `installed` (its version, or `no`), `source` (`official`, a feed's name, `file`, `builtin`, or `-`) and `refused` (why a file may not replace it, or `-`). A package that fails a check gives `error REASON`, as an install would.
+
 `t48-app` is the shell's own program under another name. The Apps screen runs it as a separate process and reads its progress, so a slow download never holds up the screen or a call.
 
 ## Testing
@@ -109,6 +130,7 @@ Each time `t48-app` reads the feeds it keeps what each offers in `/data/phone/ap
 - `make -C shell check` runs [`tests/05-apps.script`](../shell/tests/05-apps.script) against two small feeds made on disk by [`tests/mkfeeds.sh`](../shell/tests/mkfeeds.sh): install, open, the app's settings, an update that keeps them, remove; and the refusals (an app for API level 2, a package one byte wrong, a package that climbs out of its folder, one holding a link, a feed address that is not https, removing the clock, a feed that is not there).
 - What an added feed may not do: [`tests/feeds-trust.sh`](../shell/tests/feeds-trust.sh), on the command line: an app from the official feed, one with no record, one from a file and the built-in clock, against a feed offering the same ids newer, with the official feed up and down; the official feed moving; a feed trying to be called Official.
 - Several feeds: [`tests/24-feeds.script`](../shell/tests/24-feeds.script) and the T46S's [`tests/small/10-feeds.script`](../shell/tests/small/10-feeds.script) add four (two that share apps, one that is not a feed, one that never answers), check each app's feed and the duplicate note, Install from the other feed, install from the first, update from that feed only, count across feeds as the daily check does, remove one and fill the list to eight. The official feed there is an empty one on disk (`T48_OFFICIAL_FEED`), and a feed that does not answer is given up on after 2 seconds (`T48_FEED_TIMEOUT`). `webconfig/tests` the same on the web page, with HTML in a feed shown as text.
+- Apps from a file or an address: [`tests/sideload.sh`](../shell/tests/sideload.sh) on the command line: `inspect` on a good package and on each kind of bad one (a file outside its folder, a link, an API level too new, a module before its app), a file over an app from a file and over one from a feed, `http://` and `file://` refused, and install and `fetch` from an https server on loopback with a SHA-256 that matches, one that does not and none. [`tests/29-sideload.script`](../shell/tests/29-sideload.script) and the T46S's [`tests/small/17-sideload.script`](../shell/tests/small/17-sideload.script): the setting. The web setup page's side is the `Sideload` tests in [`webconfig/tests/test_web.py`](../webconfig/tests/test_web.py).
 - Categories: [`tests/23-app-categories.script`](../shell/tests/23-app-categories.script) and the T46S's [`tests/small/09-app-categories.script`](../shell/tests/small/09-app-categories.script) against a feed of apps in several categories, one only in the feed and one this firmware does not know; `webconfig/tests` the same on the web page; [`tools/test-pack.sh`](../tools/test-pack.sh) the packer's check and index.
 - `make -C shell check-live RUNNER=qemu-arm` uses the real feed: installs hello, links and waterfall from the Apps screen and starts each one (they are the phone's ARM programs, hence qemu).
 - On the phone: below.

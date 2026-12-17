@@ -41,6 +41,9 @@ cfg phone default_account 1; cfg phone dnd on
 cfg system timezone Europe/London
 cfg audio ringer 9; cfg audio handset 10; cfg audio speaker 12; cfg audio headset 8
 cfg screen brightness 8
+# apps from a file allowed (issue 134), and a package to upload: one of the test feeds', not installed
+cfg access sideload on
+export SHOT_PACKAGE="$SB/feeds/7/lark-1.0.0.t48app"
 cfg feed url1 "file://$T/radio-club/index.json"; cfg feed url2 "file://$T/extras/index.json"
 printf '%s\n' 'Alice Example|1002' 'Bob Example|+441184960123' 'Club bar|2001' 'Front door|*8' 'Mum|01184960456' > "$T/phone/contacts"
 now=$(date +%s)
