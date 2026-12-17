@@ -63,7 +63,7 @@ bin/t48-sim --emu SCREEN --model t48s|t46s \
     --audio AUDIOD/ctl.sock --sip SIPRUN/ctrl.sock --apply APPLY --web WEBRUN
 ```
 
-The shell also reads `T48_BACKLIGHT` (a folder standing in for `/sys/class/backlight`), and `T48_HOST_BUILD` ([below](#installing-apps)). Both are passed on to the programs it starts.
+The shell also reads `T48_BACKLIGHT` (a folder standing in for `/sys/class/backlight`), `T48_HOST_BUILD` ([below](#installing-apps)) and `T48_SIP_APPS` (below). All are passed on to the programs it starts.
 
 `t48-sip` gets everything from its environment:
 
@@ -74,6 +74,9 @@ The shell also reads `T48_BACKLIGHT` (a folder standing in for `/sys/class/backl
 | `T48_SIP_RUN` | `SIPRUN`, a folder of mode 0700 |
 | `T48_SIP_CERTS`, `T48_SIP_E2E` | `PROFILE/config/certs`, `PROFILE/config/e2e` |
 | `BARESIP` | `bin/sip/baresip` |
+| `T48_SIP_APPS` | `APPACCOUNTS`, a file in a folder only the emulator writes; the same for the shell and `t48-sip` |
+
+**An app's accounts.** The shell keeps the file `T48_SIP_APPS` names while an app holds SIP accounts of its own, and removes it when none does ([sip.md](sip.md#an-apps-accounts)). On the phone the `sip` service then starts baresip with no account of the phone's. The emulator does the same: it starts `t48-sip` when the profile has accounts or that file is there. Images before this variable ignore it, and need an account of the profile's own; the emulator level stays 1.
 
 The web setup page, `t48-web`, starts when the phone's settings turn it on, as on a phone ([web.md](web.md)):
 
