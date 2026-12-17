@@ -96,8 +96,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
-      BR2_DL_DIR: ${{ github.workspace }}/../br-dl
-      BR2_CCACHE_DIR: ${{ github.workspace }}/../br-ccache
       LINUX_SHA256: b0208020e64cb79f05ec40b9d9cf6ff57be3bc459062871f21b4f5fe346ccb32
     steps:
       - uses: actions/checkout@v4
@@ -106,6 +104,14 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bc cpio rsync unzip file qemu-user >/dev/null
+
+      # Buildroot's downloads and compiler cache, outside the checkout. Set here, not in
+      # the job's env: actions/cache refuses a path with "..", and the job's env cannot
+      # name runner.temp, so with the old ../br-dl and ../br-ccache neither was ever saved
+      - name: Cache folders
+        run: |
+          echo "BR2_DL_DIR=$RUNNER_TEMP/br-dl" >> "$GITHUB_ENV"
+          echo "BR2_CCACHE_DIR=$RUNNER_TEMP/br-ccache" >> "$GITHUB_ENV"
 
       - name: Buildroot downloads cache
         uses: actions/cache@v4
