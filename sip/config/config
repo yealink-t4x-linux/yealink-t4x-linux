@@ -53,11 +53,13 @@ rtp_ports		10000-10999
 rtp_timeout		60
 
 # Codecs, in order of preference: Opus, G.722 (both wideband), then G.711,
-# then G.726-32 (ours, for far ends and streams that have only that)
+# then G.726-32 and BroadVoice32 and 16 (ours, for far ends and streams that
+# have only those)
 module			opus.so
 module			libg722.so
 module			g711.so
 module			t48g726.so
+module			t48bv.so
 
 # Opus: wideband mono at the audio service's 16 kHz, so no resampling.
 # Complexity 3 costs about a fifth of the processor to encode (docs/sip.md).

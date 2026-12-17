@@ -25,6 +25,7 @@ Each file says which in its `SPDX-License-Identifier` line. A patch carries the 
 | mldsa-native's ML-DSA (the PQ Code Package authors), its portable C, for the release signature check `t48-verify` | `native/third_party/mldsa-native/` | Apache-2.0 or ISC or MIT, `native/third_party/mldsa-native/LICENSE` |
 | A patch to re for Linux 3.6 headers | `sip/patches/` | BSD-3-Clause, as re |
 | G.726-32 coder, written after the structure of the CCITT ADPCM reference code Sun Microsystems released for unrestricted use | `sip/modules/t48g726/g726.c` | AGPL-3.0-or-later; Sun's code: unrestricted use |
+| Our basic operators for BroadVoice16 and BroadVoice32, in place of ITU-T's, and a fix to Broadcom's code (the codecs themselves are downloaded: below) | `sip/broadvoice/` ([its README](sip/broadvoice/README.md)) | LGPL-2.1-or-later; the patch LGPL-2.1, as the codecs |
 | Patches to Linux 6.18 | `kernel6/patches/` | GPL-2.0, as Linux |
 
 ## Third-party programs in what a release ships
@@ -47,10 +48,11 @@ They are downloaded and built by CI, not kept here. Versions are pinned in `buil
 | libg722 | the system image | BSD-2-Clause and public domain |
 | libopus (Xiph.Org, Skype, Jean-Marc Valin and others) | the system image | BSD-3-Clause |
 | baresip, re, libg722, libopus and OpenSSL, built for a PC | the emulator image (`t48s-emu-linux-*.tar.gz`), in `bin/sip/baresip` | as above |
+| BroadVoice16 and BroadVoice32 (Broadcom), fixed-point, version 1.2, from the mirror at <https://github.com/marrold/BroadVoice>, with one fix (`sip/broadvoice/patches/`) | the system image and the emulator image, in baresip | LGPL-2.1 |
 | GCC, binutils and the other host tools | the app SDK (`t48s-sdk.tar.gz`) | GPL-3.0-or-later, GPL-2.0-or-later and others: the host manifest lists each |
 | Buildroot, which builds all of the above | not shipped | GPL-2.0-or-later |
 
-The licence texts of baresip, re, libg722, libopus and OpenSSL are also on the phone, in `/usr/share/t48/sip/licences`, and in the emulator image, in `bin/sip/licences`. The emulator image's other programs are ours, linked to the C library, OpenSSL and zlib of the Debian system it runs on ([docs/emu-protocol.md](docs/emu-protocol.md)), which it does not include.
+The licence texts of baresip, re, libg722, libopus, OpenSSL and BroadVoice are also on the phone, in `/usr/share/t48/sip/licences`, and in the emulator image, in `bin/sip/licences`. The emulator image's other programs are ours, linked to the C library, OpenSSL and zlib of the Debian system it runs on ([docs/emu-protocol.md](docs/emu-protocol.md)), which it does not include.
 
 ## Source for the binaries
 

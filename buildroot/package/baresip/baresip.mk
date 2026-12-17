@@ -10,7 +10,8 @@ BARESIP_SOURCE = v$(BARESIP_VERSION).tar.gz
 BARESIP_SITE = https://github.com/baresip/baresip/archive/refs/tags
 BARESIP_LICENSE = BSD-3-Clause
 BARESIP_LICENSE_FILES = LICENSE
-BARESIP_DEPENDENCIES = libre libg722 opus openssl
+# broadvoice: the source of the BroadVoice codecs, which t48bv compiles in
+BARESIP_DEPENDENCIES = libre libg722 opus openssl broadvoice
 
 BARESIP_SIP = $(BR2_EXTERNAL_T48S_PATH)/../sip
 
@@ -28,6 +29,7 @@ BARESIP_CONF_OPTS = \
 	-DMODULES="$(BARESIP_MODULES)" \
 	-DAPP_MODULES_DIR=$(BARESIP_SIP)/modules \
 	-DAPP_MODULES="$(BARESIP_APP_MODULES)" \
+	-DBROADVOICE_SRC=$(BROADVOICE_DIR) \
 	-DLIBG722_INCLUDE_DIR=$(STAGING_DIR)/usr/include \
 	-DLIBG722_LIBRARY=$(STAGING_DIR)/usr/lib/libg722.a \
 	-DOPUS_INCLUDE_DIR=$(STAGING_DIR)/usr/include \
@@ -51,6 +53,7 @@ define BARESIP_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0644 $(LIBG722_DIR)/LICENSE $(TARGET_DIR)/usr/share/t48/sip/licences/libg722.LICENSE
 	$(INSTALL) -D -m 0644 $(OPUS_DIR)/COPYING $(TARGET_DIR)/usr/share/t48/sip/licences/opus.LICENSE
 	$(INSTALL) -D -m 0644 $(LIBOPENSSL_DIR)/LICENSE.txt $(TARGET_DIR)/usr/share/t48/sip/licences/openssl.LICENSE
+	$(INSTALL) -D -m 0644 $(BROADVOICE_DIR)/COPYING $(TARGET_DIR)/usr/share/t48/sip/licences/broadvoice.LICENSE
 endef
 
 $(eval $(cmake-package))

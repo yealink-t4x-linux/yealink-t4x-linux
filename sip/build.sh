@@ -16,7 +16,7 @@
 # for STUN). It is configured as the image's Buildroot OpenSSL is
 # (buildroot/configs/t48s_defconfig), so sizes measured here hold there.
 #
-# Needs: clang, lld, llvm-ar, cmake, make, curl, patch (sip/Dockerfile has them all).
+# Needs: clang, lld, llvm-ar, cmake, make, curl, patch, perl (sip/Dockerfile has them all).
 # Output: $OUT/bin/baresip, sizes printed at the end.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -46,12 +46,15 @@ OPENSSL=openssl-4.1.0
 # srtp: SDES media encryption, per account (issue #78). t48e2e: DTLS-SRTP,
 # end to end and post-quantum with DTLS 1.3, with a code to read out and
 # remembered keys (docs/e2e.md); it replaces baresip's dtls_srtp.
-# t48g726: G.726-32, which baresip lacks (offered last). t48mcast: listen
+# t48g726: G.726-32, which baresip lacks (offered last). t48bv: BroadVoice32
+# and BroadVoice16, Broadcom's code (from github.com/marrold/BroadVoice, made
+# ready by sip/broadvoice/prepare.sh; offered after G.726).
+# t48mcast: listen
 # to and talk on a multicast RTP group (push-to-talk), for an app.
 # t48sipmsg: an app's own SIP accounts, NOTIFYs to them (with the hook in
 # sip/patches/baresip-0004) and requests from them.
 MODULES="account;menu;opus;g711;libg722;auresamp;aufile;ausine;stdio;srtp"
-APP_MODULES="t48audio;t48ctrl;t48mwi;t48keepalive;t48timer;t48pq;t48e2e;t48g726;t48mcast;t48sipmsg"
+APP_MODULES="t48audio;t48ctrl;t48mwi;t48keepalive;t48timer;t48pq;t48e2e;t48g726;t48bv;t48mcast;t48sipmsg"
 
 LLVM_AR=$(command -v llvm-ar || command -v llvm-ar-21)
 LLVM_RANLIB=$(command -v llvm-ranlib || command -v llvm-ranlib-21)
@@ -140,6 +143,9 @@ else OSSLT=linux-x86_64; fi
     sed -i 's/ -latomic//' "$P"/lib/pkgconfig/*.pc)
 CRYPTO="-DUSE_OPENSSL=ON -DUSE_MBEDTLS=OFF -DOPENSSL_ROOT_DIR=$P -DOPENSSL_USE_STATIC_LIBS=ON"
 
+# BroadVoice16 and BroadVoice32 (Broadcom's release zips, fetched into $DL)
+sh "$HERE/broadvoice/prepare.sh" "$DL" src/broadvoice
+
 # libre
 rm -rf src/$RE build-re && tar -C src -xf "$DL/$RE.tar.gz"
 for p in "$HERE"/patches/re-*.patch; do patch -s -d src/$RE -p1 < "$p"; done
@@ -159,6 +165,7 @@ E2ETEST=; [ "$TARGET" = host ] && E2ETEST=-DT48E2E_TEST=ON
 cmake -S src/$BARESIP -B build-baresip $XCMAKE $COMMON $CRYPTO $E2ETEST \
     -DSTATIC=ON -DMODULES="$MODULES" \
     -DAPP_MODULES_DIR="$HERE/modules" -DAPP_MODULES="$APP_MODULES" \
+    -DBROADVOICE_SRC="$OUT/src/broadvoice" \
     -DLIBG722_INCLUDE_DIR="$P/include" -DLIBG722_LIBRARY="$P/lib/libg722.a" \
     -DOPUS_INCLUDE_DIR="$P/include" -DOPUS_LIBRARY="$P/lib/libopus.a" \
     -DRE_INCLUDE_DIR="$P/include/re" -DRE_LIBRARY="$P/lib/libre.a" \
@@ -175,5 +182,6 @@ cp src/$BARESIP/LICENSE share/licences/baresip.LICENSE
 cp src/$G722/LICENSE share/licences/libg722.LICENSE
 cp src/$OPUS/COPYING share/licences/opus.LICENSE
 cp src/$OPENSSL/LICENSE.txt share/licences/openssl.LICENSE
+cp src/broadvoice/COPYING share/licences/broadvoice.LICENSE
 file bin/baresip
 ls -l bin/baresip

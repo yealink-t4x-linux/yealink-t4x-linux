@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Multicast push-to-talk (t48mcast): two baresip instances on one group,
-# G.726 both ways, half duplex, a G.711 stream from elsewhere, a call
-# pausing it. No registrar: the accounts do not register, and the call goes
+# G.726, BroadVoice32 and BroadVoice16 one way, half duplex in G.726, a
+# G.711 stream from elsewhere, a call pausing it. No registrar: the accounts do not register, and the call goes
 # straight to the other instance. The checks are in mcast.py.
 #
 #   sip/test/mcast-test.sh       in the sip/Dockerfile container, after
