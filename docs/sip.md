@@ -352,6 +352,8 @@ Events are MODULE events, `t48mcast,WHAT,DETAIL`: `joined,ADDR:PORT`, `left,ADDR
 
 Packets are 20 ms. What comes in goes through a jitter buffer of 40 to 200 ms, and the decoder starts again when the sender changes. The config's `t48mcast_ttl` (1 by default: the local network), `t48mcast_player` and `t48mcast_source` (t48audio's by default) set the rest. `sip/test/mcast-test.sh` runs two baresips against each other: G.726, BroadVoice32 and BroadVoice16 one way, half duplex in G.726, a G.711 stream from Python, and a call pausing it.
 
+Joining a group is reported to the network with IGMP (v3, or v2 or v1 when a router asks in those), so a switch that snoops IGMP sends the group's packets to the phone; leaving reports that too. The 6.18 kernel has IP multicast for this (`CONFIG_IP_MULTICAST`, issue 127; about 6 KB), and `/proc/net/igmp` lists the groups joined. `kernel6/qemu-igmp-test.sh` checks it under QEMU: a join puts the group in `/proc/net/igmp` and its report on the wire.
+
 ## An app's accounts
 
 An app may have SIP accounts of its own ([app-protocol.md](app-protocol.md)), to stand in for a terminal of some other system. `t48sipmsg` keeps them for the shell. Each is an ordinary baresip account marked `;t48app=APPID`, so it is told apart from the owner's and from another app's, and lives only while its app runs: the shell adds it when the app asks and clears the app's accounts when it ends, which unregisters them.
