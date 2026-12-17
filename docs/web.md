@@ -220,7 +220,7 @@ Sized for a hobby phone on a home network: not careless, not a bank.
 - Shell scripts that take form fields and write settings are where quoting mistakes become root. Here every value is a C string that goes to the settings store, which already refuses anything that is not one line of text.
 - It is one static program (about 330 KB, 3.4 MB with OpenSSL for [HTTPS](#https)) with the style sheet and script inside it, and it shares the store and the manifest reader with the shell as source, so there is one implementation of each.
 
-It handles one request at a time, each with a 20 second limit: there is one owner. An app install holds the page until it is done; an update does not.
+It handles one request at a time, each with a 20 second limit: there is one owner. An app install holds the page until it is done; an update does not. Browsers open spare connections and often never send on them, so one that is idle must not hold up the rest (issue 125): the kernel keeps a connection back until it has data (`TCP_DEFER_ACCEPT`, 10 seconds), and one that reaches t48-web empty anyway is closed if nothing arrives within 2 seconds.
 
 ## Running it
 
