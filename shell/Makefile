@@ -167,6 +167,7 @@ check: all $(O)/apps $(O)/extra $(O)/feeds $(O)/test_dialplan $(O)/test_certs $(
 		T48_BACKLIGHT=simdata/bl $(FEEDS_ENV) $(SIM) --sip simdata/sip.sock --script $$t 2>sim.log; r=$$?; \
 		kill $$fake; cat sim.log; [ $$r = 0 ] || exit 1; done
 	sh tests/feeds-trust.sh $(O)
+	sh tests/sideload.sh $(O)
 	sh tests/sound/sound-test.sh $(O)
 	sh tests/sound/mic-test.sh $(O)
 	sh tests/serial/serial-test.sh $(O)

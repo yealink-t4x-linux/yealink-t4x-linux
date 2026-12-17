@@ -54,10 +54,14 @@ row memo | grep -q "^memo  *1.1.0  *1.0.0 " && pass "no record: not the other fe
 app install demo >/dev/null 2>&1 && sed -i '/^demo /d' "$T/state/app-sources"
 row demo | grep -q "^demo  *1.0.0  *1.1.0  .* update " && pass "no record: the old url setting's newer demo is an update, as before" || fail "legacy: $(row demo)"
 
-# from a file: the official feed only, never the old setting
+# from a file: the official feed only, never the old setting. A file never takes the place of a
+# feed's app (issue 134), so each goes first
+if app install "$B/feeds/2/demo-1.1.0.t48app" >/dev/null 2>&1; then fail "a file replaced demo, which follows the official feed"; fi
+app remove demo >/dev/null
 app install "$B/feeds/2/demo-1.1.0.t48app" >/dev/null
 grep -qx "demo file" "$T/state/app-sources" && pass "from a file: recorded as file" || fail "file record"
 cfg unset feed url
+app remove memo >/dev/null
 app install "$B/feeds/hostile/memo-2.0.0.t48app" >/dev/null
 row memo | grep -q "^memo  *2.0.0  *1.0.0  .* installed " && pass "from a file: follows the official feed only" || fail "file memo: $(row memo)"
 

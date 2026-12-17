@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * t48-app: the app manager (issue #22). list, install, update, remove, and
- * check (issue #80), which the daily check runs.
+ * check (issue #80), which the daily check runs; inspect and fetch, for
+ * the web setup page's apps from a file or an address (issue #134).
  *
  * A feed is an index.json at an https address (docs/apps.md); each entry
  * gives a package's address, size and SHA-256. There are several (issue 81):
@@ -49,6 +50,7 @@
 
 static int machine;              /* --machine: lines for the shell instead of words for a person */
 static const char *from_feed;    /* --from NAME: install from that feed, not the first that has it */
+static const char *want_sha;     /* --sha256 HEX: what a package from an address (or a file) must be */
 static char apps_dir[300];       /* where apps are installed: the first folder of --apps */
 static char errtxt[300];
 
@@ -786,14 +788,27 @@ static int host_build(const char *dir, const char *id, const char *exec, const c
 }
 #endif
 
-/* Unpack pkg, check it and move it into place. want_id: what the feed said it is, or NULL;
- * feed_url, pkg_url: where it came from, or NULL for a file. */
-static int install_file(const char *pkg, const char *want_id, const char *feed_url, const char *pkg_url,
-                        char *id, size_t idn, char *version, size_t vn)
+static const char *flat(const char *s);
+
+/* What check_package() found in a package */
+struct pkg_info {
+    char id[64], name[64], version[24], category[16], perms[96], module_of[64], description[160];
+    char sha[65];
+    long size, unpacked;
+};
+
+/* Unpack pkg into the work folder and run every check on it: a single app folder of
+ * plain files, its manifest (id, API level, module rules), and a program. want_id: what
+ * the feed said it is, or NULL; build: run the emulator's T48_HOST_BUILD (an install,
+ * not inspect); feed_url, pkg_url: where it came from, or NULL for a file. On 0 the app
+ * waits in the work folder for place_package(). */
+static int check_package(const char *pkg, const char *want_id, int build, const char *feed_url, const char *pkg_url,
+                         struct pkg_info *pi)
 {
-    char tmp[340], stage[400], from[500], final[400], old[440], err[200];
+    char tmp[340], stage[400], from[500], err[200];
     struct manifest m;
 
+    memset(pi, 0, sizeof *pi);
     work_dir(tmp, sizeof tmp);
     snprintf(stage, sizeof stage, "%s/stage", tmp);
     rm_rf(stage);
@@ -802,30 +817,46 @@ static int install_file(const char *pkg, const char *want_id, const char *feed_u
         return -1;
     }
     progress("unpack", -1);
-    if (unpack(pkg, stage, id, idn) < 0) return -1;
-    if (want_id && strcmp(want_id, id)) { fail("package is %s, not %s", id, want_id); return -1; }
-    snprintf(from, sizeof from, "%s/%s", stage, id);
+    if (unpack(pkg, stage, pi->id, sizeof pi->id) < 0) return -1;
+    if (want_id && strcmp(want_id, pi->id)) { fail("package is %s, not %s", pi->id, want_id); return -1; }
+    snprintf(from, sizeof from, "%s/%s", stage, pi->id);
     if (manifest_read(from, &m, err, sizeof err) < 0) { manifest_free(&m); fail("%s", err); return -1; }
-    int same = !strcmp(m.id, id);
-    char prog[500], parent[64], exec[128];
+    int same = !strcmp(m.id, pi->id);
+    char prog[500], exec[128];
     snprintf(prog, sizeof prog, "%s/%s", from, m.exec);
     snprintf(exec, sizeof exec, "%s", m.exec);
-    snprintf(version, vn, "%s", m.version[0] ? m.version : "-");
-    snprintf(parent, sizeof parent, "%s", m.module_of);
+    snprintf(pi->version, sizeof pi->version, "%s", m.version[0] ? m.version : "-");
+    snprintf(pi->module_of, sizeof pi->module_of, "%s", m.module_of);
+    snprintf(pi->name, sizeof pi->name, "%s", m.name);
+    snprintf(pi->category, sizeof pi->category, "%s", manifest_categories[manifest_category(m.category)]);
+    snprintf(pi->perms, sizeof pi->perms, "%s", m.perms);
+    snprintf(pi->description, sizeof pi->description, "%s", m.description);
     manifest_free(&m);
     if (!same) { fail("folder name and manifest id differ"); return -1; }
+    const char *id = pi->id, *parent = pi->module_of;
     /* a module (level 9) goes in only beside its app, which runs it; and an app may not take the id of a module */
     if (parent[0] && !app_find(parent)) { fail("%s is a module of %s: install %s first", id, parent_name(parent), parent_name(parent)); return -1; }
     const struct manifest *was = installed_find(id);
     if (was && strcmp(was->module_of, parent)) { fail("%s is installed as %s", id, was->module_of[0] ? "a module" : "an app"); return -1; }
     if (access(prog, X_OK) < 0) { fail("no program in the package"); return -1; }
+    if (sha_file(pkg, pi->sha, &pi->size) < 0) { fail("cannot read %s", pkg); return -1; }
+    pi->unpacked = dir_size(from);
 #ifdef T48_EMU
-    if (host_build(from, id, exec, feed_url, pkg_url) < 0) return -1;
-    if (access(prog, X_OK) < 0) { fail("no program for this PC"); return -1; }
+    if (build && host_build(from, id, exec, feed_url, pkg_url) < 0) return -1;
+    if (build && access(prog, X_OK) < 0) { fail("no program for this PC"); return -1; }
 #else
-    (void)feed_url; (void)pkg_url; (void)exec;
+    (void)build; (void)feed_url; (void)pkg_url; (void)exec;
 #endif
+    return 0;
+}
 
+/* The app check_package() left in the work folder, moved into place with a rename */
+static int place_package(const char *id)
+{
+    char tmp[340], stage[400], from[500], final[400], old[440];
+    work_dir(tmp, sizeof tmp);
+    snprintf(stage, sizeof stage, "%s/stage", tmp);
+    snprintf(from, sizeof from, "%s/%s", stage, id);
     chmod(stage, 0755);
     snprintf(final, sizeof final, "%s/%s", apps_dir, id);
     snprintf(old, sizeof old, "%s/.old-%s-%d", apps_dir, id, (int)getpid());
@@ -840,14 +871,103 @@ static int install_file(const char *pkg, const char *want_id, const char *feed_u
     return 0;
 }
 
+/* A package from a file or an address may not take the place of an app a feed
+ * installed (one with no record follows the official feed): only one from a file. The
+ * reason in out, 1; or 0 when it may. */
+static int sideload_refused(const char *id, char *out, size_t n)
+{
+    const struct manifest *m = installed_find(id);
+    char rec[256], name[64];
+    if (!m || !ours(m)) return 0;
+    if (!app_source(opt.state, id, rec, sizeof rec)) snprintf(rec, sizeof rec, "official");
+    if (!strcmp(rec, "file")) return 0;
+    if (!strcmp(rec, "official")) snprintf(name, sizeof name, "Official");
+    else feeds_name(feeds, nfeeds, rec, name, sizeof name);
+    snprintf(out, n, "%s is installed from %s: remove it first", id, name);
+    return 1;
+}
+
+/* Unpack pkg, check it and move it into place. want_id: what the feed said it is, or NULL;
+ * feed_url, pkg_url: where it came from, or NULL for a file. */
+static int install_file(const char *pkg, const char *want_id, const char *feed_url, const char *pkg_url,
+                        char *id, size_t idn, char *version, size_t vn)
+{
+    struct pkg_info pi;
+    int r = check_package(pkg, want_id, 1, feed_url, pkg_url, &pi);
+    snprintf(id, idn, "%s", pi.id);
+    snprintf(version, vn, "%s", pi.version);
+    if (r < 0) return -1;
+    if (!want_id && sideload_refused(pi.id, errtxt, sizeof errtxt)) return -1;
+    return place_package(pi.id);
+}
+
+/* Download an https address to dest: https only, redirects too, MAX_PACKAGE at most; with
+ * sha (64 hex digits, or NULL) it must match, or the download is deleted */
+static int fetch_package(const char *url, const char *dest, const char *sha)
+{
+    char hex[65];
+    long size;
+    if (strncmp(url, "https://", 8)) { fail("only https:// addresses"); return -1; }
+    if (sha && (strlen(sha) != 64 || strspn(sha, "0123456789abcdefABCDEF") != 64)) { fail("the SHA-256 must be 64 hex digits"); return -1; }
+    progress("download", -1);
+    if (fetch(url, dest, MAX_PACKAGE, 0, "download", "=https") < 0) return -1;
+    if (sha) {
+        progress("verify", -1);
+        if (sha_file(dest, hex, &size) < 0) { fail("download missing"); return -1; }
+        if (strcasecmp(hex, sha)) { unlink(dest); fail("checksum mismatch"); return -1; }
+    }
+    return 0;
+}
+
+/* inspect FILE: what installing it would do, and nothing installed */
+static int cmd_inspect(const char *pkg)
+{
+    struct pkg_info pi;
+    char refused[300] = "", rec[256], from[64] = "-";
+    if (check_package(pkg, NULL, 0, NULL, NULL, &pi) < 0) return -1;
+    const struct manifest *m = installed_find(pi.id);
+    if (m && !ours(m)) snprintf(from, sizeof from, "builtin");
+    else if (m && app_source(opt.state, pi.id, rec, sizeof rec)) {
+        if (!strcmp(rec, "official") || !strcmp(rec, "file")) snprintf(from, sizeof from, "%s", rec);
+        else feeds_name(feeds, nfeeds, rec, from, sizeof from);
+    } else if (m) snprintf(from, sizeof from, "official");
+    sideload_refused(pi.id, refused, sizeof refused);
+    const char *k[] = {"id", "name", "version", "category", "permissions", "module_of", "description", "size", "unpacked",
+                       "sha256", "installed", "source", "refused"};
+    char size[24], unpacked[24];
+    snprintf(size, sizeof size, "%ld", pi.size);
+    snprintf(unpacked, sizeof unpacked, "%ld", pi.unpacked);
+    const char *v[] = {pi.id, pi.name, pi.version, pi.category, pi.perms, pi.module_of, pi.description, size, unpacked,
+                       pi.sha, m ? (m->version[0] ? m->version : "-") : "no", from, refused};
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
+        const char *val = flat(v[i]);
+        if (machine) printf("%s\t%s\n", k[i], val[0] ? val : "-");
+        else if (val[0]) printf("%-12s %s\n", k[i], val);
+    }
+    fflush(stdout);
+    return 0;
+}
+
 static int cmd_install(const char *what, int only_if_newer)
 {
     char tmp[340], pkg[360], id[64], version[24], hex[65];
     long size;
     int r, gone;
 
-    if (strchr(what, '/') || (strlen(what) > 7 && !strcmp(what + strlen(what) - 7, ".t48app"))) {
-        /* a file copied to the phone by hand: nothing to check it against */
+    if (strstr(what, "://")) {
+        /* an address: downloaded, then as a file. Recorded as a file: the address is not kept */
+        work_dir(tmp, sizeof tmp);
+        snprintf(pkg, sizeof pkg, "%s/package", tmp);
+        if (mkdir(tmp, 0700) < 0 && errno != EEXIST) { fail("cannot write to %s (%s)", apps_dir, strerror(errno)); return -1; }
+        if (fetch_package(what, pkg, want_sha) < 0) return -1;
+        r = install_file(pkg, NULL, NULL, NULL, id, sizeof id, version, sizeof version);
+        if (r == 0) source_set(id, "file");
+    } else if (strchr(what, '/') || (strlen(what) > 7 && !strcmp(what + strlen(what) - 7, ".t48app"))) {
+        /* a file copied to the phone by hand: nothing to check it against, unless a SHA-256 is given */
+        if (want_sha) {
+            if (sha_file(what, hex, &size) < 0) { fail("cannot read %s", what); return -1; }
+            if (strcasecmp(hex, want_sha)) { fail("checksum mismatch"); return -1; }
+        }
         r = install_file(what, NULL, NULL, NULL, id, sizeof id, version, sizeof version);
         if (r == 0) source_set(id, "file");   /* updates from the official feed only, if it has it */
     } else {
@@ -1073,6 +1193,9 @@ static int usage(void)
     fprintf(stderr,
         "t48-app [options] list                 installed apps and what the feeds offer\n"
         "t48-app [options] install ID | FILE    from the first feed that has it, or a .t48app file copied to the phone\n"
+        "t48-app [options] install https://...  a package at that address, as a file [--sha256 HEX]\n"
+        "t48-app [options] inspect FILE         what is in a package and whether it would install; nothing installed\n"
+        "t48-app [options] fetch URL DEST       download a package from an https address to DEST [--sha256 HEX]\n"
         "t48-app [options] update [ID]          one app, or every app its feed has a newer version of\n"
         "t48-app [options] remove ID            the app, what it kept and its settings\n"
         "t48-app [options] check                how many installed apps their feeds have newer\n"
@@ -1093,6 +1216,14 @@ int pkg_main(int argc, char **argv)
     int i = 1, r;
 
     nfeeds = 0;
+    /* --sha256 HEX may come after the address it is for, as people write it */
+    for (int j = 1; j + 1 < argc; j++)
+        if (!strcmp(argv[j], "--sha256")) {
+            want_sha = argv[j + 1];
+            for (int k = j; k + 2 <= argc; k++) argv[k] = argv[k + 2];
+            argc -= 2;
+            break;
+        }
     for (; i < argc && argv[i][0] == '-'; i++) {
         if (!strcmp(argv[i], "--machine")) { machine = 1; continue; }
         if (!strcmp(argv[i], "--from") && i + 1 < argc) { from_feed = argv[++i]; continue; }
@@ -1108,7 +1239,7 @@ int pkg_main(int argc, char **argv)
         *dst = argv[++i];
     }
     if (i >= argc) return usage();
-    const char *cmd = argv[i], *arg = i + 1 < argc ? argv[i + 1] : NULL;
+    const char *cmd = argv[i], *arg = i + 1 < argc ? argv[i + 1] : NULL, *arg2 = i + 2 < argc ? argv[i + 2] : NULL;
 
     snprintf(apps_dir, sizeof apps_dir, "%.*s", (int)strcspn(opt.apps, ":"), opt.apps);
     if (!nfeeds) nfeeds = feeds_list(feeds);
@@ -1145,6 +1276,8 @@ int pkg_main(int argc, char **argv)
 
     if (!strcmp(cmd, "list") && !arg) r = cmd_list();
     else if (!strcmp(cmd, "install") && arg) r = cmd_install(arg, 0);
+    else if (!strcmp(cmd, "inspect") && arg && !arg2) r = cmd_inspect(arg);
+    else if (!strcmp(cmd, "fetch") && arg && arg2) r = fetch_package(arg, arg2, want_sha);
     else if (!strcmp(cmd, "update") && arg) r = installed_find(arg) ? cmd_install(arg, 1) : (fail("%s is not installed", arg), -1);
     else if (!strcmp(cmd, "update")) r = cmd_update_all();
     else if (!strcmp(cmd, "remove") && arg) r = cmd_remove(arg);
