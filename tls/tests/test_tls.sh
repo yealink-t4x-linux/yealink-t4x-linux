@@ -77,6 +77,8 @@ T48_TLS="$PWD/$H" "$O/tlsclient" localhost 18442 - - "x" > "$T/app"
 check "libt48: a refusal says why" 'grep -q "^failed verify: " "$T/app"'
 T48_TLS="$PWD/$H" "$O/tlsclient" localhost 18442 - "$SELF_PIN" "y" > "$T/app"
 check "libt48: pinned" 'grep -q "^back y$" "$T/app"'
+T48_TLS="$PWD/$H" "$O/tlsclient" localhost 18441 "$T/ca.pem" - "wrapped" wrap > "$T/app"
+check "libt48: a connection the app made, taken over (t48_tls_wrap)" 'grep -q "^ok TLSv1.3 " "$T/app" && grep -q "^back wrapped$" "$T/app"'
 env -u T48_TLS "$O/tlsclient" localhost 18441 "$T/ca.pem" - "z" > "$T/app"
 check "libt48: no helper said" 'grep -q "^helper no" "$T/app" && grep -q "No TLS on this phone" "$T/app"'
 

@@ -32,11 +32,12 @@ static void reap(void)
         if (helpers[i].pid > 0 && waitpid(helpers[i].pid, NULL, WNOHANG) == helpers[i].pid) helpers[i].pid = 0;
 }
 
-int t48_tls_connect(const char *host, const char *port, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn)
+/* the helper, to host:port, or on the connection tcp (>= 0) the caller made */
+static int spawn(const char *host, const char *port, int tcp, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn)
 {
     const char *helper = getenv(T48_ENV_TLS);
-    char timeout[16], sockn[8], statn[8];
-    const char *argv[32];
+    char timeout[16], sockn[8], statn[8], fdn[8] = "5";
+    const char *argv[34];
     int n = 0, sv[2], st[2];
     t48_tls_opts none = {0};
     if (!o) o = &none;
@@ -62,21 +63,35 @@ int t48_tls_connect(const char *host, const char *port, const t48_tls_opts *o, t
     if (o->tls13) argv[n++] = "--tls13";
     if (o->tls12) argv[n++] = "--tls12";
     if (o->cert && *o->cert && o->key && *o->key) { argv[n++] = "--cert"; argv[n++] = o->cert; argv[n++] = "--key"; argv[n++] = o->key; }
+    if (tcp >= 0) { argv[n++] = "--fd"; argv[n++] = fdn; }
     argv[n++] = host;
-    argv[n++] = port;
+    if (port) argv[n++] = port;
     argv[n] = NULL;
 
+    /* each moved above 9 first: one of them may already be 3, 4 or 5, and be overwritten by
+     * putting another there before it had been copied */
+    int a3 = fcntl(sv[1], F_DUPFD_CLOEXEC, 10), a4 = fcntl(st[1], F_DUPFD_CLOEXEC, 10);
+    int a5 = tcp >= 0 ? fcntl(tcp, F_DUPFD_CLOEXEC, 10) : -1;
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, sv[1], 3);
-    posix_spawn_file_actions_adddup2(&fa, st[1], 4);
+    posix_spawn_file_actions_adddup2(&fa, a3, 3);
+    posix_spawn_file_actions_adddup2(&fa, a4, 4);
+    if (a5 >= 0) posix_spawn_file_actions_adddup2(&fa, a5, 5);   /* the caller's connection, the helper's own copy */
     posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
     pid_t pid;
     int e = posix_spawn(&pid, helper, &fa, NULL, (char *const *)argv, environ);
     posix_spawn_file_actions_destroy(&fa);
     close(sv[1]);
     close(st[1]);
-    if (e) { close(sv[0]); close(st[0]); snprintf(err, errn, "t48-tls would not start"); return -1; }
+    if (a3 >= 0) close(a3);
+    if (a4 >= 0) close(a4);
+    if (a5 >= 0) close(a5);
+    if (e || a3 < 0 || a4 < 0 || (tcp >= 0 && a5 < 0)) {
+        close(sv[0]);
+        close(st[0]);
+        snprintf(err, errn, "t48-tls would not start");
+        return -1;
+    }
 
     /* its one line: ok ..., or error KIND WORDS */
     char line[512];
@@ -110,6 +125,19 @@ int t48_tls_connect(const char *host, const char *port, const t48_tls_opts *o, t
     for (int i = 0; i < NHELPERS; i++)
         if (helpers[i].pid <= 0) { helpers[i].fd = sv[0]; helpers[i].pid = pid; break; }
     return sv[0];
+}
+
+int t48_tls_connect(const char *host, const char *port, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn)
+{
+    return spawn(host, port, -1, o, info, err, errn);
+}
+
+int t48_tls_wrap(int tcp, const char *host, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn)
+{
+    if (tcp < 0) { snprintf(err, errn, "No connection"); return -1; }
+    int fd = spawn(host, NULL, tcp, o, info, err, errn);
+    if (fd >= 0) close(tcp);   /* the helper has it now */
+    return fd;
 }
 
 void t48_tls_close(int fd)

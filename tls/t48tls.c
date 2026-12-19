@@ -284,6 +284,7 @@ int main(int argc, char **argv)
             return fail(3, err, "%s", sp + 1);
         }
     }
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);   /* a caller's (--fd) may have been left non-blocking */
     struct timeval tv = {timeout_s, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     mbedtls_ssl_set_bio(&ssl, &fd, bio_send, bio_recv, NULL);

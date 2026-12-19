@@ -30,6 +30,8 @@ t48_tls_close(fd);
 | `cert`, `key` | a client certificate and its key, PEM files in the app's folder |
 | `timeout_s` | for connecting and the handshake (10 s) |
 
+`t48_tls_wrap(tcp, host, &o, &info, err, n)` does the same on a TCP connection the app has made itself: through a proxy, or after a protocol's own plain start (SMTP's STARTTLS, IMAP, XMPP). The helper takes the connection over (`--fd`), and the app carries on with the plain socket it is given.
+
 `t48_tls_ok()` says whether the phone has the helper. The helper is the app's child, runs as the app's user, and ends when the app closes the socket (`t48_tls_close()` also reaps it) or when the server closes.
 
 ## HTTP

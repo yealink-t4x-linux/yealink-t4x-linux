@@ -214,6 +214,9 @@ typedef struct {
 } t48_tls_info;
 int t48_tls_ok(void);
 int t48_tls_connect(const char *host, const char *port, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn);
+/* The same on a TCP connection the app has made itself (through a proxy, or after a protocol's own
+ * STARTTLS): the helper takes it over, and tcp is closed here when it has. host names the server. */
+int t48_tls_wrap(int tcp, const char *host, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn);
 void t48_tls_close(int fd);
 
 /* ---------- an HTTP client (docs/tls.md#http) ---------- */
