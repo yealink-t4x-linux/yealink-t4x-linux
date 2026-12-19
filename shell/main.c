@@ -45,8 +45,9 @@ struct options opt = {
     .app_accounts = "/run/t48-app-accounts",
 };
 
-enum screen { SCR_IDLE, SCR_LAUNCHER, SCR_APP, SCR_CALL, SCR_MESSAGE, SCR_HISTORY, SCR_SETTINGS, SCR_CONTACTS, SCR_KEYS };
-static const char *const screen_names[] = {"idle", "launcher", "app", "call", "message", "history", "settings", "contacts", "keys"};
+enum screen { SCR_IDLE, SCR_LAUNCHER, SCR_APP, SCR_CALL, SCR_MESSAGE, SCR_HISTORY, SCR_SETTINGS, SCR_CONTACTS, SCR_KEYS, SCR_NOTES };
+static const char *const screen_names[] = {"idle", "launcher", "app", "call", "message", "history", "settings", "contacts", "keys",
+                                           "notifications"};
 
 static const struct backend *be;
 long long shell_input_us;
@@ -65,6 +66,8 @@ static int app_shown;                /* the app in front has drawn since it came
 static unsigned app_frames;
 static int sel;                      /* launcher: selected app */
 static char pending_id[64];          /* app to start once the old one has gone */
+static char pending_action[T48_NOTE_ACTION + 1];   /* and the action of the notification that opened it, "" for none */
+static int pending_opened;           /* 1: give it OPENED with that action */
 static char msg_title[96], msg_text[200];
 static long long x_deadline;         /* in an app: when a held X becomes Home; 0 if X is up */
 /* The key test opens when any key is held from the idle screen, whatever the key table makes of it: the
@@ -75,7 +78,7 @@ static int down_scan, down_key, down_held;   /* the key that went down last, and
 static long long hold_deadline;
 static int idle_notices;             /* how many notices the idle screen's row had room for */
 /* the notices that open something when touched, as last drawn: an update (issue #80) */
-static struct { int x, y, w, h; const char *page; } idle_hit[5];
+static struct { int x, y, w, h; const char *page; } idle_hit[6];
 static int idle_hits;
 static char idle_notes[400];         /* the notices shown, for the simulator's checks */
 static char idle_shown[2000];         /* time, date, network, accounts and notices as last drawn, to redraw only on a change */
@@ -236,7 +239,10 @@ static void idle_text(char *out, size_t n)
     }
     char file[2][96];
     notice_read(file);
-    if (k < n) snprintf(out + k, n - k, "|%s|%s|%s|%d", file[0], file[1], settings_update_notice(), settings_app_updates());
+    char nl[96] = "";
+    notify_idle_line(nl, sizeof nl);
+    if (k < n) k += (size_t)snprintf(out + k, n - k, "|%s|%s|%s|%d", file[0], file[1], settings_update_notice(), settings_app_updates());
+    if (k < n) snprintf(out + k, n - k, "|%s|%d", nl, notify_banner_showing());
 }
 
 /* where the k-th of n account lines goes: a row of up to three, or two rows */
@@ -337,9 +343,9 @@ static void draw_idle(void)
      * calls, voice messages. What does not fit the row is left out from the end: messages
      * show on the lamp too. Updates come last, and a touch on one opens its page (issue
      * #80). Do not disturb is a tag in the header, so a notice never crowds it out. */
-    char note[5][96], file[2][96];
-    int role[5];
-    const char *opens[5] = {NULL};
+    char note[6][96], file[2][96];
+    int role[6];
+    const char *opens[6] = {NULL};
     int nn = 0, total = 0, ups = settings_app_updates();
     notice_read(file);
     if (file[0][0]) role[nn++] = B_FIRST;
@@ -349,6 +355,10 @@ static void draw_idle(void)
     }
     if (phone_messages()) {
         snprintf(note[nn], sizeof note[0], "%d new message%s", phone_messages(), phone_messages() == 1 ? "" : "s");
+        role[nn++] = B_LIT;
+    }
+    if (notify_idle_line(note[nn], sizeof note[0])) {
+        opens[nn] = "notes";   /* a touch: the Notifications screen */
         role[nn++] = B_LIT;
     }
     if (settings_update_notice()[0]) {
@@ -551,7 +561,9 @@ static void redraw(void)
     case SCR_SETTINGS: settings_draw(); break;
     case SCR_CONTACTS: contacts_draw(); break;
     case SCR_KEYS: keytest_draw(); break;
+    case SCR_NOTES: notify_draw_list(); break;
     }
+    if (scr != SCR_CALL && scr != SCR_KEYS && scr != SCR_NOTES) notify_draw_banner();
     phone_draw_overlay();
     if (scr != SCR_CALL) watch_draw_overlay();
     if (!SMALL) bar_set = 0;
@@ -618,6 +630,56 @@ static void open_app(const struct manifest *m)
         app_quit();
     } else {
         start_app(m);
+    }
+}
+
+/* A notification opens its app (notify.c): in front with its action; a level 12 app gets OPENED */
+void shell_open_app_action(const char *id, const char *action)
+{
+    const struct manifest *m = find_app(id);
+    if (!m || scr == SCR_CALL || scr == SCR_KEYS) return;
+    int tell = m->api >= 12;
+    if (scr == SCR_SETTINGS) settings_close();
+    if (!strcmp(app_id(), id) && app_state() == APP_RUNNING && scr == SCR_APP) {
+        if (tell) app_opened(action);   /* already in front: it shows the right thing itself */
+        return;
+    }
+    if (!strcmp(app_id(), id) && (app_state() == APP_PAUSING || app_state() == APP_STOPPED)) {
+        if (tell) app_opened(action);   /* waiting for it as it comes back, ahead of RESUME */
+        app_resume();
+        app_shown = 1;
+        show(SCR_APP);
+        return;
+    }
+    for (int i = 0; i < napps; i++)
+        if (&apps[i] == m) sel = i;
+    if (app_state() != APP_NONE) {
+        /* one app at a time: the other is closed, and this one starts when it has gone */
+        snprintf(pending_id, sizeof pending_id, "%s", id);
+        snprintf(pending_action, sizeof pending_action, "%s", action ? action : "");
+        pending_opened = 1;
+        show(SCR_LAUNCHER);
+        app_quit();
+        return;
+    }
+    show(SCR_LAUNCHER);
+    start_app(m);
+    if (tell && app_state() != APP_NONE) app_opened(action);
+}
+
+void shell_notes_changed(void)
+{
+    if (scr != SCR_APP) redraw();
+}
+
+void shell_show_notes(int on)
+{
+    if (on && scr != SCR_CALL && scr != SCR_APP && scr != SCR_KEYS) {
+        if (scr == SCR_SETTINGS) settings_close();
+        notify_list_open();
+        show(SCR_NOTES);
+    } else if (!on && scr == SCR_NOTES) {
+        show(SCR_IDLE);
     }
 }
 
@@ -703,7 +765,12 @@ void shell_app_gone(const char *name, const char *why)
     if (pending_id[0]) {
         const struct manifest *m = find_app(pending_id);
         pending_id[0] = 0;
-        if (m && scr == SCR_LAUNCHER) { start_app(m); return; }
+        if (m && scr == SCR_LAUNCHER) {
+            start_app(m);
+            if (pending_opened && m->api >= 12) app_opened(pending_action);
+            pending_opened = 0;
+            return;
+        }
     }
     if (scr == SCR_CALL) {
         if (under_call == SCR_APP) under_call = next;
@@ -803,6 +870,7 @@ static void soft_key(int b)
     case SCR_HISTORY: phone_history_soft(b); break;
     case SCR_SETTINGS: settings_soft(b); break;
     case SCR_CONTACTS: contacts_soft(b); break;
+    case SCR_NOTES: notify_list_soft(b); break;
     default: break;
     }
 }
@@ -841,6 +909,7 @@ void shell_key(int code, int down)
         return;
     }
     if (scr != SCR_APP && scr != SCR_CALL && watch_key(code, down)) return;   /* X on a browser's pairing code */
+    if (scr != SCR_APP && scr != SCR_CALL && scr != SCR_KEYS && scr != SCR_NOTES && notify_banner_key(code, down)) return;
     switch (scr) {
     case SCR_APP:
         if (code == T48_KEY_BACK) {
@@ -893,6 +962,9 @@ void shell_key(int code, int down)
         break;
     case SCR_KEYS:   /* its keys come by shell_scan() */
         break;
+    case SCR_NOTES:
+        if (down) notify_list_key(code);
+        break;
     }
 }
 
@@ -906,6 +978,7 @@ static int idle_touched(int x, int y)
 {
     for (int i = 0; i < idle_hits; i++) {
         if (!ui_inside(x, y, idle_hit[i].x, idle_hit[i].y, idle_hit[i].w, idle_hit[i].h)) continue;
+        if (!strcmp(idle_hit[i].page, "notes")) { shell_show_notes(1); return 1; }
         settings_open_page(idle_hit[i].page);
         show(SCR_SETTINGS);
         return 1;
@@ -925,6 +998,8 @@ void shell_touch(int state, int x, int y)
         return;
     }
     if (scr != SCR_CALL && watch_touch(state, x, y)) return;
+    if (state == T48_TOUCH_DOWN && scr != SCR_CALL && scr != SCR_NOTES && notify_banner_touch(x, y)) return;
+    if (scr == SCR_NOTES) { if (state == T48_TOUCH_DOWN) notify_list_touch(x, y); return; }
     if (scr == SCR_SETTINGS) { settings_touch(state, x, y); return; }
     if (scr == SCR_CONTACTS) { contacts_touch(state, x, y); return; }
     if (scr == SCR_CALL && state == T48_TOUCH_UP) { phone_touch_up(); return; }   /* a 0 held for + */
@@ -1101,6 +1176,8 @@ const char *shell_state(const char *key)
         snprintf(n, sizeof n, "%d", idle_notices);
         return n;
     }
+    if (!v) v = notify_state(key);
+    if (!v) v = agents_state(key);
     if (!v) v = keytest_state(key);
     if (!v) v = watch_state(key);
     if (!v) v = settings_state(key);
@@ -1251,6 +1328,7 @@ int main(int argc, char **argv)
     backlight_init();
     logmsg("t48-shell on the %s, API level %d", be->name, T48_API_LEVEL);
     manifests_scan(opt.apps);
+    agents_sync();
     redraw();
     if (opt.start) {
         const struct manifest *m = find_app(opt.start);
@@ -1260,7 +1338,8 @@ int main(int argc, char **argv)
 
     long long next_clock = t48_now_ms() + 1000;
     while (!stopping) {
-        struct pollfd pf[16];
+        struct pollfd pf[32];
+        int ag_which[MAX_AGENTS];
         long long now = t48_now_ms();
         int n = 0, t, wait = (int)(next_clock > now ? next_clock - now : 0);
 
@@ -1274,6 +1353,8 @@ int main(int argc, char **argv)
         if ((t = backlight_timeout(now)) >= 0 && t < wait) wait = t;
         if ((t = watch_timeout(now)) < wait) wait = t;
         if ((t = leds_timeout(now)) >= 0 && t < wait) wait = t;
+        if ((t = agents_timeout(now)) >= 0 && t < wait) wait = t;
+        if ((t = notify_timeout(now)) >= 0 && t < wait) wait = t;
         if (x_deadline && x_deadline - now < wait) wait = (int)(x_deadline > now ? x_deadline - now : 0);
         if (hold_deadline && hold_deadline - now < wait) wait = (int)(hold_deadline > now ? hold_deadline - now : 0);
         if (scr == SCR_KEYS && (t = keytest_timeout(now)) >= 0 && t < wait) wait = t;
@@ -1286,8 +1367,10 @@ int main(int argc, char **argv)
         if (audioc_fd() >= 0) { audio_at = n; pf[n].fd = audioc_fd(); pf[n++].events = POLLIN; }
         int job_at = -1;
         if (settings_job_fd() >= 0) { job_at = n; pf[n].fd = settings_job_fd(); pf[n++].events = POLLIN; }
+        int ag_at = n, nag = agents_fds(pf + n, MAX_AGENTS, ag_which);
+        n += nag;
         int be_at = n;
-        n += be->fds(pf + n, 16 - n);
+        n += be->fds(pf + n, 32 - n);
         for (int i = 0; i < n; i++) pf[i].revents = 0;
         if (poll(pf, (nfds_t)n, wait) < 0) {
             if (errno != EINTR) { perror("poll"); break; }
@@ -1300,13 +1383,15 @@ int main(int argc, char **argv)
         if (audio_at >= 0 && pf[audio_at].revents && pf[audio_at].fd == audioc_fd()) audioc_readable();
         if (app_at >= 0 && pf[app_at].revents && pf[app_at].fd == app_fd()) app_readable();
         if (job_at >= 0 && pf[job_at].revents && pf[job_at].fd == settings_job_fd()) settings_job_readable();
+        for (int i = 0; i < nag; i++)
+            if (pf[ag_at + i].revents) agents_readable(ag_which[i]);
         if (pf[0].revents) {
             char junk[32];
             int status;
             pid_t pid;
             while (read(chld_pipe[0], junk, sizeof junk) > 0) {}
             while ((pid = waitpid(-1, &status, WNOHANG)) > 0)
-                if (!settings_reaped(pid, status)) app_reaped(pid, status);
+                if (!settings_reaped(pid, status) && !agents_reaped(pid, status)) app_reaped(pid, status);
         }
 
         now = t48_now_ms();
@@ -1320,6 +1405,8 @@ int main(int argc, char **argv)
         backlight_tick(now);
         watch_tick(now);
         leds_tick(now);
+        agents_tick(now);
+        notify_tick(now);
         if (x_deadline && now >= x_deadline && scr == SCR_APP) go_home();
         if (hold_deadline && now >= hold_deadline) { hold_deadline = 0; open_keytest(); }
         if (scr == SCR_KEYS && keytest_tick(now, &left_scan, &left_key)) { left_held = 1; show(SCR_IDLE); }
@@ -1332,6 +1419,7 @@ int main(int argc, char **argv)
     }
 
     app_kill_now();
+    agents_stop_all();
     be->fini();
     return exit_status;
 }

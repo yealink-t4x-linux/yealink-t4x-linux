@@ -266,6 +266,7 @@ enum {
     T48_EV_SIP_RESPONSE, /* level 11: a request's final answer. id: its token, state: the status (0 not sent); t48_sip_reason(ev) */
     T48_EV_APPCALL,    /* level 11: the app's own call changed. state: T48_APPCALL_*, id: its account; t48_appcall_*() */
     T48_EV_MCAST,      /* level 11: its multicast group changed. state: T48_MCAST_*, id: 1 while a stream comes in; t48_mcast_*() */
+    T48_EV_OPENED,     /* level 12: the owner opened one of the app's notifications: t48_opened_action() */
 };
 
 typedef struct t48_event {
@@ -280,6 +281,32 @@ typedef struct t48_event {
 /* Connect to the shell that started us and map the screen. 0, or -1 (not
  * started by a shell, or the shell speaks a protocol we cannot). */
 int t48_app_init(void);
+/* Notifications (level 12; docs/app-protocol.md#notifications): something
+ * happened, at a level T48_NOTE_INFO to T48_NOTE_URGENT, with a sound
+ * T48_NOTE_SOUND_* as a hint. The shell shows it as the owner wants: listed, on
+ * the idle screen and the message lamp, a banner, a sound, or the app opened.
+ * id is the app's own: the same id again updates it. action comes back as
+ * T48_EV_OPENED when it is opened. ttl_s: how long it stays listed, 0 until it
+ * is seen. picture: NULL, or the name of a binary PPM (P6) the app has written
+ * in its own folder ($T48_APP_DATA), up to 4096 x 4096, which the shell reads
+ * at once and shows small beside it (a camera's still): write the next one
+ * under the same name only after sending. Nothing happens on a shell older
+ * than level 12 (t48_note_ok). */
+int t48_note_ok(void);
+void t48_note(unsigned id, int level, int sound, const char *title, const char *text, const char *action, unsigned ttl_s,
+              const char *picture);
+void t48_note_cancel(unsigned id);
+/* After T48_EV_OPENED: the action of the notification that was opened; good until the next */
+const char *t48_opened_action(void);
+
+/* An app's agent (level 12): the program a manifest names as "agent", which
+ * the shell runs in the background while the owner lets it ("background"
+ * permission). It has no screen: connect with this instead of t48_app_init,
+ * then t48_poll, t48_timer, t48_watch_fd, t48_setting and t48_notify work as
+ * for an app. T48_EV_QUIT: leave. 0, or -1 if not started as an agent. */
+int t48_agent_init(void);
+int t48_is_agent(void);
+
 /* The screen. Draw into it, then say what changed. It is 800x480, the T48S's,
  * whatever the phone: on a smaller screen the shell fits the picture to it.
  * An app whose manifest says "screen": "any" gets the screen's own size

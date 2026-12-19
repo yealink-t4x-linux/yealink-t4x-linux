@@ -34,8 +34,11 @@
  * SIP_RESPONSE) and calls made from them (DIAL, HANGUP, DTMF, CALL_STATE),
  * for an app with the "sip" permission; and push to talk over multicast
  * (MCAST_JOIN, MCAST_LEAVE, MCAST_TALK, MCAST_STATE), for an app with the
- * "multicast" permission. */
-#define T48_API_LEVEL 11
+ * "multicast" permission.
+ * 12 added notifications (NOTIFY, NOTIFY_CANCEL, OPENED), and agents: a second
+ * program of an app's, declared in its manifest, that runs in the background
+ * with the "background" permission (HELLO's T48_HELLO_AGENT). */
+#define T48_API_LEVEL 12
 #define T48_API_MODULES 9   /* the level a module needs ("module_of" in its manifest): older shells refuse it */
 
 /* The shell starts the app with these in its environment. */
@@ -48,6 +51,7 @@
 #define T48_ENV_FLIP "T48_FLIP_FD"       /* level 3: number of the flip buffers' descriptor (struct t48_msg_flipinfo) */
 #define T48_ENV_SOUND "T48_SOUND_FD"     /* level 4: number of the sound ring's descriptor (struct t48_sound_ring);
                                           * only for an app whose manifest has the "audio-out" permission */
+#define T48_ENV_AGENT "T48_AGENT"       /* level 12: "1" in an app's agent, which has no screen and no buffer */
 #define T48_ENV_MIC "T48_MIC_FD"         /* level 7: number of the microphone ring's descriptor (struct t48_mic_ring);
                                           * only for an app whose manifest has the "audio-in" permission */
 
@@ -76,6 +80,7 @@ struct t48_msg_hdr {
 #define T48_MSG_SIP_RESPONSE 17   /* level 11: struct t48_msg_sip_response: the answer to a SIP_REQUEST */
 #define T48_MSG_CALL_STATE 18     /* level 11: struct t48_msg_call_state: the app's own call changed */
 #define T48_MSG_MCAST_STATE 19    /* level 11: struct t48_msg_mcast_state: its multicast group changed */
+#define T48_MSG_OPENED 20         /* level 12: struct t48_msg_opened: the owner (or the shell) opened one of its notifications */
 
 /* app to shell */
 #define T48_MSG_READY 0x81   /* struct t48_msg_ready; the answer to START */
@@ -100,6 +105,8 @@ struct t48_msg_hdr {
 #define T48_MSG_MCAST_JOIN 0x93    /* level 11: struct t48_msg_mcast_join: listen to this multicast group */
 #define T48_MSG_MCAST_LEAVE 0x94   /* level 11: no payload: leave it */
 #define T48_MSG_MCAST_TALK 0x95    /* level 11: struct t48_msg_mcast_talk: send the microphone to it, or stop */
+#define T48_MSG_NOTIFY 0x96        /* level 12: struct t48_msg_notify: something happened; the shell shows it as the owner wants */
+#define T48_MSG_NOTIFY_CANCEL 0x97 /* level 12: struct t48_msg_notify_cancel: that one is over */
 
 #define T48_FORMAT_XRGB8888 0  /* one 32-bit word per pixel, 0x00RRGGBB */
 
@@ -116,6 +123,7 @@ struct t48_msg_hello {
 #define T48_HELLO_TOUCH 1      /* the screen takes touches */
 #define T48_HELLO_SOFTKEYS 2   /* there are four soft keys under the screen (T48_KEY_SOFT1 to 4) */
 #define T48_HELLO_PHONE 4      /* level 7: this app has the phone keys ("override-phone") */
+#define T48_HELLO_AGENT 8      /* level 12: this is the app's agent: no screen (width, height and size 0), no keys */
 
 struct t48_msg_ready {
     uint16_t api;       /* the API level the app was written for */
@@ -648,6 +656,45 @@ struct t48_msg_rect {
 #define T48_KEY_MESSAGE 0x127  /* level 7, "override-phone": the Message key */
 #define T48_KEY_VOLUP 0x130    /* level 10: the volume keys, to an app that has sent VOLUME */
 #define T48_KEY_VOLDOWN 0x131
+
+/* Notifications (level 12), from the app in front or its agent. A second
+ * NOTIFY with the same id updates the first. The shell decides how to show
+ * it, from its level and the owner's settings for the app; calls always win
+ * (docs/app-protocol.md#notifications). Texts are NUL padded. */
+#define T48_NOTE_INFO 0     /* listed, quietly */
+#define T48_NOTE_NOTICE 1   /* the idle screen's line, the message lamp, a soft sound */
+#define T48_NOTE_ALERT 2    /* and it wakes the screen with a banner, and sounds */
+#define T48_NOTE_URGENT 3   /* and it opens the app by itself while the phone is idle */
+#define T48_NOTE_SOUND_DEFAULT 0   /* the level's own */
+#define T48_NOTE_SOUND_NONE 1
+#define T48_NOTE_SOUND_DOORBELL 2
+#define T48_NOTE_SOUND_CHIME 3
+#define T48_NOTE_SOUND_ALERT 4
+#define T48_NOTE_SOUND_TICK 5
+#define T48_NOTE_TITLE 48
+#define T48_NOTE_TEXT 96
+#define T48_NOTE_ACTION 64
+#define T48_NOTE_PICTURE 64
+
+struct t48_msg_notify {
+    uint32_t id;        /* the app's own */
+    uint8_t level;      /* T48_NOTE_INFO to T48_NOTE_URGENT */
+    uint8_t sound;      /* T48_NOTE_SOUND_*: a hint */
+    uint16_t pad;
+    uint32_t ttl_s;     /* how long it stays listed; 0: until it is seen */
+    char title[T48_NOTE_TITLE];
+    char text[T48_NOTE_TEXT];
+    char action[T48_NOTE_ACTION];   /* given back in OPENED when it is opened */
+    char picture[T48_NOTE_PICTURE]; /* a binary PPM in the app's own folder, by name; "" for none. Read at once */
+};
+
+struct t48_msg_notify_cancel {
+    uint32_t id;
+};
+
+struct t48_msg_opened {
+    char action[T48_NOTE_ACTION];   /* the action of the notification that was opened, NUL padded */
+};
 
 #define T48_TOUCH_UP 0
 #define T48_TOUCH_DOWN 1

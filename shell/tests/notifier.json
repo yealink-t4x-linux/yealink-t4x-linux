@@ -1,0 +1,14 @@
+{
+  "id": "notifier",
+  "name": "Notifier",
+  "version": "0.1.0",
+  "description": "Sends notifications, from its agent and in front (a test)",
+  "api": 12,
+  "exec": "notifier",
+  "agent": { "exec": "notifier-agent" },
+  "category": "Tools",
+  "permissions": ["background"],
+  "settings": [
+    { "key": "greeting", "label": "Greeting", "type": "text", "default": "hello" }
+  ]
+}

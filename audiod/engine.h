@@ -24,6 +24,7 @@ struct engine {
 	const struct tone_def *alert_def;	/* what the alert generator plays now */
 	struct tone_gen alert;	/* progress tone or ringer */
 	struct tone_gen key;	/* key click or DTMF feedback, mixed on top */
+	struct tone_gen sound;	/* a notification's sound (SOUND), on hook only */
 	struct echo echo;
 	struct dcblock dc;
 	struct limiter lim;	/* on whatever goes to the loudspeaker's amplifier */
@@ -57,6 +58,9 @@ void engine_set_custom(struct engine *e, const int16_t *pcm, uint32_t n);
 /* The ringtone the ringer plays now, as STATE reports it */
 int engine_ringtone(const struct engine *e);
 void engine_key(struct engine *e, int key);
+/* A notification's sound (t48ac_sound), once; STOP stops it. Calls win: not
+ * while the phone rings, a tone plays or a route is set. */
+void engine_sound(struct engine *e, int sound);
 
 /* Whether baresip's call stream is up: with a route set, that is a call */
 void engine_set_call(struct engine *e, int up);
@@ -106,7 +110,7 @@ static inline int engine_hw_row(const struct engine *e)
 /* True while a tone, the ringer or a key sound is playing */
 static inline int engine_sounding(const struct engine *e)
 {
-	return tone_active(&e->alert) || tone_active(&e->key);
+	return tone_active(&e->alert) || tone_active(&e->key) || tone_active(&e->sound);
 }
 
 /* One tick. mic_in: FRAME samples from the hardware. spk_in: the call's
