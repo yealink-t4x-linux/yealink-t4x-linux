@@ -299,6 +299,10 @@ With libt48: `t48_mcast_join()`, `t48_mcast_leave()`, `t48_mcast_talk()`, and `T
 
 Level 12, from an app that answered READY with 12 or more, in front or not, and from its [agent](#agents). The app says what happened and how much it matters; the shell decides how it is shown, from that and what the owner allows the app (Settings, App settings, Notifications). No app picks lamps, sounds or the screen itself, so every app behaves the same way and the owner has one place to say what each may do.
 
+![An alert's banner with the camera's picture, over the idle screen](img/notify-banner.png) ![The Notifications list](img/notify-list.png)
+
+![The same banner on a T46S](img/notify-banner-t46s.png)
+
 | `level` | | Shown |
 |---|---|---|
 | 0 | info | listed, quietly |
