@@ -43,6 +43,7 @@ struct options opt = {
     .web = "/run/t48-web",
     .https = "/data/https",
     .app_accounts = "/run/t48-app-accounts",
+    .tls = "/usr/bin/t48-tls",
 };
 
 enum screen { SCR_IDLE, SCR_LAUNCHER, SCR_APP, SCR_CALL, SCR_MESSAGE, SCR_HISTORY, SCR_SETTINGS, SCR_CONTACTS, SCR_KEYS, SCR_NOTES };
@@ -1217,6 +1218,7 @@ static void usage(void)
         "  --web DIR        where the web setup page leaves its status file (%s)\n"
         "  --https DIR      the web setup page's certificate (%s)\n"
         "  --app ID         start this app straight away\n"
+        "  --tls PROGRAM    the TLS helper apps are told of (/usr/bin/t48-tls; none in the simulator unless given)\n"
         "simulator only:\n"
         "  --script FILE    input script, - for standard input (see docs/shell.md)\n"
         "  --shot FILE      write one picture (.png or .ppm) of the first screen and stop\n"
@@ -1247,7 +1249,7 @@ int main(int argc, char **argv)
     }
 
     for (int i = 1; i < argc; i++) sim |= !strcmp(argv[i], "--sim");
-    if (sim) opt.sip = opt.audio = opt.apply = opt.update = opt.notice = opt.web = opt.app_accounts = NULL;   /* a PC's own services stay out of it unless asked */
+    if (sim) opt.sip = opt.audio = opt.apply = opt.update = opt.notice = opt.web = opt.app_accounts = opt.tls = NULL;   /* a PC's own services stay out of it unless asked */
     /* the same file t48-sip looks for (docs/sip.md#an-apps-accounts) */
     if (getenv("T48_SIP_APPS")) opt.app_accounts = getenv("T48_SIP_APPS");
     for (int i = 1; i < argc; i++) {
@@ -1274,6 +1276,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--screen")) dst = &opt.screen;
         else if (!strcmp(argv[i], "--model")) dst = &opt.model;
         else if (!strcmp(argv[i], "--emu")) dst = &opt.emu;
+        else if (!strcmp(argv[i], "--tls")) dst = &opt.tls;
         if (!dst || i + 1 >= argc) { usage(); return 2; }
         *dst = argv[++i];
     }
@@ -1297,6 +1300,9 @@ int main(int argc, char **argv)
         if (!https_set) opt.https = sim_https;
         if (!apps_set) opt.apps = "apps";
     }
+    /* apps are started from their own folders: the helper's path must not depend on ours */
+    static char tls_full[4096];
+    if (opt.tls && opt.tls[0] != '/' && realpath(opt.tls, tls_full)) opt.tls = tls_full;
     be = sim ? &be_sim : &be_fb;
     if (opt.emu && sim && !opt.script && !opt.shot) {
 #ifdef T48_EMU

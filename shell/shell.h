@@ -95,6 +95,7 @@ struct options {
     const char *model;   /* simulator: "t46s" is that phone's screen and keys: 480x272, 16 bits, upside down, no touch, soft keys */
     int no_touch;        /* simulator: a screen that takes no touches, and four soft keys under it */
     const char *emu;     /* simulator: the emulator's screen socket (docs/emu-protocol.md), NULL: none */
+    const char *tls;     /* the TLS helper apps are told of (T48_TLS, docs/tls.md), NULL: none */
     const char *app_accounts;   /* a file kept while an app holds SIP accounts, so SIP runs without the phone's own (T48_SIP_APPS), NULL: none */
 };
 extern struct options opt;
