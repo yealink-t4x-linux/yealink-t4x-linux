@@ -287,9 +287,14 @@ int t48_app_init(void);
  * the idle screen and the message lamp, a banner, a sound, or the app opened.
  * id is the app's own: the same id again updates it. action comes back as
  * T48_EV_OPENED when it is opened. ttl_s: how long it stays listed, 0 until it
- * is seen. Nothing happens on a shell older than level 12 (t48_note_ok). */
+ * is seen. picture: NULL, or the name of a binary PPM (P6) the app has written
+ * in its own folder ($T48_APP_DATA), up to 4096 x 4096, which the shell reads
+ * at once and shows small beside it (a camera's still): write the next one
+ * under the same name only after sending. Nothing happens on a shell older
+ * than level 12 (t48_note_ok). */
 int t48_note_ok(void);
-void t48_note(unsigned id, int level, int sound, const char *title, const char *text, const char *action, unsigned ttl_s);
+void t48_note(unsigned id, int level, int sound, const char *title, const char *text, const char *action, unsigned ttl_s,
+              const char *picture);
 void t48_note_cancel(unsigned id);
 /* After T48_EV_OPENED: the action of the notification that was opened; good until the next */
 const char *t48_opened_action(void);

@@ -14,10 +14,14 @@
  * Another app in front is never interrupted unless the owner lets this app
  * do that. The list is the Notifications screen (the Message key, or the
  * idle screen's line); opening one opens its app with its action. */
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 #include "shell.h"
 
 #define BANNER_MS 10000
@@ -85,6 +89,7 @@ static int find(const char *app, uint32_t id)
 
 static void drop(int at)
 {
+    free(notes[at].pic);
     if (banner.on && notes[at].id == banner.id && !strcmp(notes[at].app, banner.app)) banner.on = 0;
     memmove(&notes[at], &notes[at + 1], (size_t)(nnotes - at - 1) * sizeof notes[0]);
     nnotes--;
@@ -115,6 +120,91 @@ static void clean(char *s)
     for (; *s; s++) if ((unsigned char)*s < 32 || *s == 127) *s = ' ';
 }
 
+/* the next number in a PPM header */
+static int ppm_int(FILE *f)
+{
+    int c, v = 0, any = 0;
+    for (;;) {
+        c = fgetc(f);
+        if (c == '#') { while ((c = fgetc(f)) != EOF && c != '\n') {} continue; }
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') { if (any) return v; continue; }
+        if (c < '0' || c > '9' || v > 100000) return -1;
+        v = v * 10 + (c - '0');
+        any = 1;
+    }
+}
+
+/* A notification's picture: a binary PPM in the app's own folder, by name. The shell runs as
+ * root and the folder is the app's: no links followed, a plain file of the app's own, and
+ * not too big. Fitted to NOTE_PIC_W x NOTE_PIC_H, each pixel the average of those under it. */
+static uint32_t *load_picture(const char *app, const char *name, int *pw, int *ph)
+{
+    char path[400];
+    struct stat st;
+    if (!manifest_file_name_ok(name)) { logmsg("notify: %s: picture %s: not a plain name", app, name); return NULL; }
+    snprintf(path, sizeof path, "%s/%s/%s", opt.data, app, name);
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) { logmsg("notify: %s: picture %s: %s", app, name, strerror(errno)); return NULL; }
+    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size > 4096L * 4096 * 3 + 64 ||
+        (geteuid() == 0 && st.st_uid != manifest_uid(app))) {
+        logmsg("notify: %s: picture %s: not the app's own plain file", app, name);
+        close(fd);
+        return NULL;
+    }
+    FILE *f = fdopen(fd, "rb");
+    if (!f) { close(fd); return NULL; }
+    int ok = fgetc(f) == 'P' && fgetc(f) == '6';
+    int w = ok ? ppm_int(f) : -1, h = ok ? ppm_int(f) : -1, max = ok ? ppm_int(f) : -1;
+    if (w < 1 || h < 1 || w > 4096 || h > 4096 || max != 255) { fclose(f); logmsg("notify: %s: picture %s: not a PPM", app, name); return NULL; }
+    /* the size it is shown at: the whole picture in the box */
+    int ow = NOTE_PIC_W, oh = h * NOTE_PIC_W / w;
+    if (oh > NOTE_PIC_H) { oh = NOTE_PIC_H; ow = w * NOTE_PIC_H / h; }
+    if (ow < 1) ow = 1;
+    if (oh < 1) oh = 1;
+    if (ow > w || oh > h) { ow = w < ow ? w : ow; oh = h < oh ? h : oh; }   /* never made bigger */
+    uint32_t *out = calloc((size_t)ow * oh, 4);
+    unsigned long long *acc = calloc((size_t)ow * 3, sizeof *acc);
+    unsigned *cnt = calloc((size_t)ow, sizeof *cnt);
+    unsigned char *row = malloc((size_t)w * 3);
+    int oy = 0;
+    for (int y = 0; out && acc && cnt && row && y < h; y++) {
+        if (fread(row, 3, (size_t)w, f) != (size_t)w) { free(out); out = NULL; break; }
+        for (int x = 0; x < w; x++) {
+            int ox = x * ow / w;
+            acc[ox * 3] += row[x * 3];
+            acc[ox * 3 + 1] += row[x * 3 + 1];
+            acc[ox * 3 + 2] += row[x * 3 + 2];
+            cnt[ox]++;
+        }
+        /* the last source row of this output row: write it out */
+        if (y == h - 1 || (y + 1) * oh / h != oy) {
+            for (int ox = 0; ox < ow; ox++) {
+                unsigned c = cnt[ox] ? cnt[ox] : 1;
+                out[oy * ow + ox] = T48_RGB(acc[ox * 3] / c, acc[ox * 3 + 1] / c, acc[ox * 3 + 2] / c);
+            }
+            memset(acc, 0, (size_t)ow * 3 * sizeof *acc);
+            memset(cnt, 0, (size_t)ow * sizeof *cnt);
+            if (++oy >= oh) break;
+        }
+    }
+    free(acc);
+    free(cnt);
+    free(row);
+    fclose(f);
+    if (!out) { logmsg("notify: %s: picture %s: cut short", app, name); return NULL; }
+    *pw = ow;
+    *ph = oh;
+    return out;
+}
+
+/* only the newest NOTE_PICS keep their pictures */
+static void trim_pictures(void)
+{
+    int kept = 0;
+    for (int i = nnotes - 1; i >= 0; i--)
+        if (notes[i].pic && ++kept > NOTE_PICS) { free(notes[i].pic); notes[i].pic = NULL; }
+}
+
 void notify_post(const char *app, const struct t48_msg_notify *m)
 {
     const struct manifest *mf = manifest_find(app);
@@ -136,7 +226,9 @@ void notify_post(const char *app, const struct t48_msg_notify *m)
         }
         at = nnotes++;
     } else {
-        /* an update goes to the top, as the newest */
+        /* an update goes to the top, as the newest; its picture is the new one's, or none */
+        free(notes[at].pic);
+        notes[at].pic = NULL;
         struct note keep = notes[at];
         memmove(&notes[at], &notes[at + 1], (size_t)(nnotes - at - 1) * sizeof notes[0]);
         notes[nnotes - 1] = keep;
@@ -158,6 +250,11 @@ void notify_post(const char *app, const struct t48_msg_notify *m)
     n->at = now_ms();
     n->when = time(NULL);
     n->until = m->ttl_s ? n->at + (long long)m->ttl_s * 1000 : 0;
+    char picture[T48_NOTE_PICTURE + 1];
+    memcpy(picture, m->picture, T48_NOTE_PICTURE);
+    picture[T48_NOTE_PICTURE] = 0;
+    if (picture[0]) n->pic = load_picture(app, picture, &n->pw, &n->ph);
+    trim_pictures();
     logmsg("notify: %s %u level %d%s: %s", app, (unsigned)n->id, level, level < m->level ? " (capped)" : "", n->title);
 
     /* how it is shown */
@@ -229,7 +326,13 @@ static void open_at(int at)
 
 void notify_open(int i) { if (i >= 0 && i < nnotes) open_at(nnotes - 1 - i); }
 void notify_remove(int i) { if (i >= 0 && i < nnotes) { drop(nnotes - 1 - i); changed(); } }
-void notify_clear(void) { nnotes = 0; banner.on = 0; changed(); }
+void notify_clear(void)
+{
+    for (int i = 0; i < nnotes; i++) free(notes[i].pic);
+    nnotes = 0;
+    banner.on = 0;
+    changed();
+}
 
 int notify_timeout(long long now)
 {
@@ -259,24 +362,50 @@ static int banner_at(void)
 #define BAN_X (SMALL ? 8 : 40)
 #define BAN_Y (HEAD_H + (SMALL ? 4 : 10))
 #define BAN_W (SW - 2 * BAN_X)
-#define BAN_H (SMALL ? 66 : 96)
+#define BAN_TEXT_H (SMALL ? 66 : 96)
+#define BAN_H ban_h()
+
+/* a picture at 1/den of its size, each pixel the nearest */
+static void draw_pic(const struct note *n, int x, int y, int den)
+{
+    for (int j = 0; j < n->ph / den; j++)
+        for (int i = 0; i < n->pw / den; i++) {
+            int px = x + i, py = y + j;
+            if (px >= 0 && py >= 0 && px < ui.w && py < ui.h) ui.px[py * ui.stride + px] = n->pic[j * den * n->pw + i * den];
+        }
+}
+
+static const struct note *banner_note(void) { int at = banner_at(); return at >= 0 ? &notes[at] : NULL; }
+
+/* the banner's height: room for its picture, if it has one */
+static int ban_h(void)
+{
+    const struct note *b = banner_note();
+    int h = !b || !b->pic ? 0 : SMALL ? b->ph / 2 + 12 : b->ph + 20;
+    return h > BAN_TEXT_H ? h : BAN_TEXT_H;
+}
 
 void notify_draw_banner(void)
 {
-    int at = banner_at();
+    const struct note *n = banner_note();
     struct row_ink ink;
-    if (at < 0) return;
-    const struct note *n = &notes[at];
+    if (!n) return;
     ui_popup(BAN_X, BAN_Y, BAN_W, BAN_H, n->level == T48_NOTE_URGENT ? B_STOP : B_LIT);
     ui_dialog_ink(&ink);
     const t48_font *tf = SMALL ? &t48_font_bold : &t48_font_head;
-    int pad = SMALL ? 10 : 18, hint_w = t48_text_width(&t48_font_small, "OK: open") + 8;
-    t48_text_fit(&ui, BAN_X + pad, BAN_Y + (SMALL ? 6 : 12), BAN_W - 2 * pad - hint_w, tf, ink.text, n->title);
-    t48_text_right(&ui, BAN_X + BAN_W - pad, BAN_Y + (SMALL ? 8 : 16), &t48_font_small, ink.dim, "OK: open");
+    int pad = SMALL ? 6 : 10, tx = BAN_X + (SMALL ? 10 : 18), hint_w = t48_text_width(&t48_font_small, "OK: open") + 8;
+    if (n->pic) {
+        /* the still on the left, the words beside it */
+        int den = SMALL ? 2 : 1;
+        draw_pic(n, BAN_X + pad, BAN_Y + (BAN_H - n->ph / den) / 2, den);
+        tx = BAN_X + pad + n->pw / den + (SMALL ? 8 : 16);
+    }
+    int tw = BAN_X + BAN_W - (SMALL ? 10 : 18) - tx;
+    t48_text_fit(&ui, tx, BAN_Y + (SMALL ? 6 : 12), tw - hint_w, tf, ink.text, n->title);
+    t48_text_right(&ui, BAN_X + BAN_W - (SMALL ? 10 : 18), BAN_Y + (SMALL ? 8 : 16), &t48_font_small, ink.dim, "OK: open");
     char line[200];
     snprintf(line, sizeof line, "%s%s%s", n->app_name, n->text[0] ? ": " : "", n->text);
-    t48_text_fit(&ui, BAN_X + pad, BAN_Y + BAN_H - (SMALL ? 26 : 38), BAN_W - 2 * pad, SMALL ? &t48_font_small : &t48_font_normal,
-                 ink.dim, line);
+    t48_text_fit(&ui, tx, BAN_Y + BAN_H - (SMALL ? 26 : 38), tw, SMALL ? &t48_font_small : &t48_font_normal, ink.dim, line);
 }
 
 /* While the banner shows over a shell screen: OK opens it, X puts it away. 1: the key was its. */
@@ -355,6 +484,11 @@ void notify_draw_list(void)
             t48_text_fit(&ui, tx, y + (h - t48_font_small.height) / 2, w - (tx - x) - 70, &t48_font_small, ink.text, line);
             t48_text_right(&ui, x + w - 8, y + (h - t48_font_small.height) / 2, &t48_font_small, ink.dim, when);
         } else {
+            if (n->pic) {
+                /* a small still at the row's left, a quarter of the banner's (60 x 34 at most) */
+                draw_pic(n, tx, y + (h - n->ph / 4) / 2, 4);
+                tx += n->pw / 4 + 12;
+            }
             t48_text_fit(&ui, tx, y + 6, w - (tx - x) - rw - 24, &t48_font_bold, ink.text, n->title);
             t48_text_right(&ui, x + w - 12, y + 9, &t48_font_small, ink.dim, right);
             if (n->text[0]) t48_text_fit(&ui, tx, y + h - t48_font_small.height - 6, w - (tx - x) - 12, &t48_font_small, ink.dim, n->text);
@@ -445,6 +579,10 @@ const char *notify_state(const char *key)
     else if (!strcmp(key, "top")) snprintf(b, sizeof b, "%s", nnotes ? notes[nnotes - 1].title : "-");
     else if (!strcmp(key, "level")) snprintf(b, sizeof b, "%d", nnotes ? notes[nnotes - 1].level : -1);
     else if (!strcmp(key, "sel")) snprintf(b, sizeof b, "%d", list_sel);
+    else if (!strcmp(key, "picture")) {
+        if (nnotes && notes[nnotes - 1].pic) snprintf(b, sizeof b, "%dx%d", notes[nnotes - 1].pw, notes[nnotes - 1].ph);
+        else snprintf(b, sizeof b, "-");
+    }
     else return NULL;
     for (char *p = b; *p; p++) if (*p == ' ') *p = '_';
     return b;

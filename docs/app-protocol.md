@@ -94,7 +94,7 @@ App to shell:
 | 0x93 | MCAST_JOIN | level 11: `char group[24], char codec[32], u8 pt, u8 0 x 3`. Listen to a [multicast group](#multicast) |
 | 0x94 | MCAST_LEAVE | level 11: none. Leave it |
 | 0x95 | MCAST_TALK | level 11: `u8 on, u8 0 x 3`. Send my microphone to it (1), or stop (0) |
-| 0x96 | NOTIFY | level 12: `u32 id, u8 level, u8 sound, u16 0, u32 ttl_s, char title[48], char text[96], char action[64]`, texts NUL padded. Something happened: a [notification](#notifications) |
+| 0x96 | NOTIFY | level 12: `u32 id, u8 level, u8 sound, u16 0, u32 ttl_s, char title[48], char text[96], char action[64], char picture[64]`, texts NUL padded. Something happened: a [notification](#notifications) |
 | 0x97 | NOTIFY_CANCEL | level 12: `u32 id`. That one is over |
 
 Key codes: digits, `*` and `#` are their ASCII characters; up 0x100, down 0x101, left 0x102, right 0x103, OK 0x104, back 0x105. Level 3: the four soft keys of a phone that has them, left to right, 0x110 to 0x113.
@@ -310,12 +310,13 @@ Level 12, from an app that answered READY with 12 or more, in front or not, and 
 - **`id`** is the app's own: a second NOTIFY with the same id replaces the first, as the newest. NOTIFY_CANCEL takes it out of the list.
 - **`action`** comes back in OPENED when the notification is opened: by the owner from the banner or the list, or by the shell for an urgent one. The app should then show what it is about (the camera that saw something). The notification is then seen and leaves the list.
 - **`ttl_s`**: it leaves the list by itself after that many seconds; 0 keeps it until it is seen.
+- **`picture`**, optional: the name of a binary PPM (P6, up to 4096 x 4096) the app has written in its own folder (`T48_APP_DATA`), such as a camera's still. The shell reads it when the NOTIFY comes, so the app may write the next one under the same name once it has sent this; it must be a plain file of the app's own (no links), and is fitted to 240 x 135. It is shown on the left of the banner, which grows to fit it, and small in the list. Only the newest 8 notifications keep theirs. One that cannot be read is left out, and the notification shown without it.
 - **Calls always win.** While the phone rings, is in a call, or Do not disturb is on, nothing sounds, lights the screen or opens: it is listed and the lamp says so.
 - **Another app in front is never interrupted.** Its notifications are listed, and sound, with no banner over it. The owner may let one app's urgent notifications open it over others (Settings, App settings, Interrupt other apps). An urgent one opens the app at most every 10 s.
 - **The owner's cap.** For each app the owner chooses All, Alerts (urgent becomes alert), Quiet (notices at most) or Off (nothing is kept). The settings file `notify` holds it ([settings.md](settings.md)).
 - **The list**: the Notifications screen, newest first, from the Message key (which calls voicemail when nothing is listed; the screen has a Voicemail button while messages wait) or a touch on the idle screen's line. OK or a touch opens one; Clear and Clear all; Right clears the chosen one. 32 are kept, 20 from any one app: past that, the oldest go.
 
-With libt48: `t48_note(id, level, sound, title, text, action, ttl_s)` and `t48_note_cancel(id)`; `T48_EV_OPENED` and `t48_opened_action()`; `t48_note_ok()` is 0 on an older shell. [`shell/tests/notifier.c`](../shell/tests/notifier.c) sends them from its agent and from the front.
+With libt48: `t48_note(id, level, sound, title, text, action, ttl_s, picture)` (picture NULL for none) and `t48_note_cancel(id)`; `T48_EV_OPENED` and `t48_opened_action()`; `t48_note_ok()` is 0 on an older shell. [`shell/tests/notifier.c`](../shell/tests/notifier.c) sends them from its agent and from the front.
 
 ## Agents
 

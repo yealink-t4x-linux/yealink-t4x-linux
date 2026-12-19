@@ -561,7 +561,12 @@ struct note {
     char title[T48_NOTE_TITLE + 1], text[T48_NOTE_TEXT + 1], action[T48_NOTE_ACTION + 1];
     long long at, until;     /* ms (t48_now_ms); until 0: listed until seen */
     long long when;          /* time(NULL), for the list */
+    uint32_t *pic;           /* its picture, fitted to NOTE_PIC_W x NOTE_PIC_H; NULL for none */
+    int pw, ph;
 };
+#define NOTE_PIC_W 240
+#define NOTE_PIC_H 135
+#define NOTE_PICS 8          /* pictures are kept for the newest so many */
 void notify_post(const char *app, const struct t48_msg_notify *m);   /* from the app in front or its agent */
 void notify_cancel(const char *app, uint32_t id);
 void notify_forget_app(const char *app);

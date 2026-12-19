@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Notifications and agents (level 12, docs/app-protocol.md#notifications). tests/notifier.c is an app with an
 # agent: the agent sends what simdata/appdata/notifier/cmd says, as a real one would on what it watches.
-# Each level shown as it should be from the idle screen, the banner, opening with an action (by the owner and by
-# the shell), the list from the Message key, Do not disturb, the owner's cap, cancelling, and the agent run,
+# Each level shown as it should be from the idle screen, the banner (with a picture), opening with an action (by the
+# owner and by the shell), the list from the Message key, Do not disturb, the owner's cap, cancelling, and the agent run,
 # started again when its settings change, after a crash, and stopped when the owner turns it off.
 run mkdir -p simdata/installed simdata/appdata/notifier simdata/config && cp -r extra/notifier simdata/installed/
 run sh -c 'echo notifier=on > simdata/config/agents'
@@ -97,6 +97,19 @@ run rm simdata/config/notify
 run sh -c 'echo "cancel 6" > simdata/appdata/notifier/cmd'
 waitlog notify: notifier 6 cancelled
 waitstate notify.count 2
+# a picture: the app's own file, read at once, fitted to 240 x 135, beside the words in the banner
+run sh -c 'echo "notify 8 2 0 Porch|A person|cam=2 people|still.ppm" > simdata/appdata/notifier/cmd'
+waitlog notifier-agent: sent 8 level 2
+waitstate notify.banner Porch
+expectstate notify.picture 240x135
+shot shots/notify-still.png
+key x
+# a link is not followed: listed without its picture
+run ln -sf /etc/hostname simdata/appdata/notifier/evil.ppm
+run sh -c 'echo "notify 9 1 0 Linked|Not shown|x|evil.ppm" > simdata/appdata/notifier/cmd'
+waitlog notify: notifier: picture evil.ppm:
+waitstate notify.top Linked
+expectstate notify.picture -
 # its settings change: the agent starts again with them
 run sh -c 'mkdir -p simdata/config/apps && echo greeting=bonjour > simdata/config/apps/notifier.conf'
 waitlog agent notifier: its app or settings changed
@@ -110,9 +123,10 @@ waitlog notifier-agent: started, greeting bonjour
 run sh -c 'echo notifier=off > simdata/config/agents'
 waitlog notifier-agent: quitting
 waitstate agent.notifier off
-# the list again: Clear all, and the lamp goes out
+# the list again, a still in its row: Clear all, and the lamp goes out
 key message
 expect notifications
+shot shots/notify-list-still.png
 touch 495 428
 waitstate notify.count 0
 expectstate led.message off

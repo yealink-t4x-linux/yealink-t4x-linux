@@ -674,6 +674,7 @@ struct t48_msg_rect {
 #define T48_NOTE_TITLE 48
 #define T48_NOTE_TEXT 96
 #define T48_NOTE_ACTION 64
+#define T48_NOTE_PICTURE 64
 
 struct t48_msg_notify {
     uint32_t id;        /* the app's own */
@@ -684,6 +685,7 @@ struct t48_msg_notify {
     char title[T48_NOTE_TITLE];
     char text[T48_NOTE_TEXT];
     char action[T48_NOTE_ACTION];   /* given back in OPENED when it is opened */
+    char picture[T48_NOTE_PICTURE]; /* a binary PPM in the app's own folder, by name; "" for none. Read at once */
 };
 
 struct t48_msg_notify_cancel {

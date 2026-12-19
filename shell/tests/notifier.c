@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Notifications and an agent (level 12), for tests/31-notifications.script.
+ * "notify ... TITLE|TEXT|ACTION|still.ppm" writes a picture first and sends it with it.
  * One program, started as the app and as its agent. The agent reads a command
  * file in the app's folder ($T48_APP_DATA/cmd) ten times a second, as a real
  * agent would watch a camera, and does what it says:
@@ -24,6 +25,19 @@ static void draw(const char *what)
     t48_damage_all();
 }
 
+/* a picture to send with a notification, as a camera's still would be: 320 x 180, a gradient */
+static void still(const char *name)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", getenv("T48_APP_DATA"), name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n320 180\n255\n");
+    for (int y = 0; y < 180; y++)
+        for (int x = 0; x < 320; x++) { fputc(x * 255 / 319, f); fputc(y * 255 / 179, f); fputc(128, f); }
+    fclose(f);
+}
+
 static void command(const char *who, const char *file)
 {
     char path[512], line[400];
@@ -35,9 +49,11 @@ static void command(const char *who, const char *file)
         int level, sound, at = 0;
         line[strcspn(line, "\n")] = 0;
         if (sscanf(line, "notify %u %d %d %n", &id, &level, &sound, &at) == 3 && at) {
-            char *title = line + at, *text = strchr(title, '|'), *action = NULL;
+            char *title = line + at, *text = strchr(title, '|'), *action = NULL, *pic = NULL;
             if (text) { *text++ = 0; action = strchr(text, '|'); if (action) *action++ = 0; }
-            t48_note(id, level, sound, title, text ? text : "", action ? action : "", 0);
+            if (action) { pic = strchr(action, '|'); if (pic) *pic++ = 0; }
+            if (pic && !strcmp(pic, "still.ppm")) still(pic);
+            t48_note(id, level, sound, title, text ? text : "", action ? action : "", 0, pic);
             fprintf(stderr, "%s: sent %u level %d\n", who, id, level);
         } else if (sscanf(line, "cancel %u", &id) == 1) {
             t48_note_cancel(id);

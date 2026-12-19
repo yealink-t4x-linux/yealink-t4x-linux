@@ -463,7 +463,8 @@ static void copy_pad(char *out, size_t n, const char *in)
     if (in) strncpy(out, in, n - 1);
 }
 
-void t48_note(unsigned id, int level, int sound, const char *title, const char *text, const char *action, unsigned ttl_s)
+void t48_note(unsigned id, int level, int sound, const char *title, const char *text, const char *action, unsigned ttl_s,
+              const char *picture)
 {
     struct t48_msg_notify m;
     if (shell_api < 12) return;
@@ -475,6 +476,7 @@ void t48_note(unsigned id, int level, int sound, const char *title, const char *
     copy_pad(m.title, sizeof m.title, title);
     copy_pad(m.text, sizeof m.text, text);
     copy_pad(m.action, sizeof m.action, action);
+    copy_pad(m.picture, sizeof m.picture, picture);
     send_msg(T48_MSG_NOTIFY, &m, sizeof m);
 }
 
