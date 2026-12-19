@@ -383,6 +383,8 @@ int appsip_in_call(void);
 void appsip_route(void);                     /* where its sound goes may have changed */
 void phone_app_call_route(int route);        /* the app's call's sound to T48AC_ROUTE_*, -1 when over */
 int phone_busy(void);                        /* the owner is on a call, making one, or being offered one */
+void phone_lamps(void);                      /* the message lamp again: notifications came or went */
+void phone_voicemail(void);                  /* call voicemail, as the Message key does with nothing listed */
 
 /* the running app's multicast group (appmc.c, API level 11, "multicast") */
 void appmc_join(const struct t48_msg_mcast_join *j);
@@ -412,6 +414,7 @@ void audioc_mic(int what, int ring_fd);   /* T48AC_MIC_*, and the ring when the 
 void audioc_volume(int which, int level);
 void audioc_mute(int on);
 void audioc_tone(int tone);
+void audioc_sound(int sound);                 /* T48AC_SOUND_*: a notification's, once */
 void audioc_ring(int on, int ringtone, const char *custom);   /* T48AC_RINGTONE_*; custom: the custom sound's file */
 void audioc_key(int ch);
 void audioc_app(int what, int ring_fd);       /* T48AC_APP_*; ring_fd: the app's sound ring to hand over, or -1 */
@@ -477,6 +480,7 @@ struct manifest {
     char id[64], name[64], version[24];
     char dir[256];       /* the app's folder */
     char exec[128];      /* program to run, relative to dir */
+    char agent[128];     /* level 12: its agent's program, relative to dir; "" for none */
     char perms[96];      /* permissions, space separated */
     int api;
     int any_screen;      /* "screen": "any": it lays itself out for whatever size HELLO says */
@@ -546,6 +550,59 @@ int app_follows(const char *state, const struct manifest *m, const struct t48_fe
 int manifest_updates(const char *state, const struct t48_feed *feeds, int nfeeds);   /* installed apps their feeds have newer */
 extern int manifest_scans;
 
+/* ---------- notifications (notify.c, level 12) ---------- */
+
+#define NOTE_MAX 32          /* listed at once, all apps together */
+#define NOTE_PER_APP 20
+struct note {
+    char app[64], app_name[64];
+    uint32_t id;
+    int level, sound;        /* level after the owner's cap */
+    char title[T48_NOTE_TITLE + 1], text[T48_NOTE_TEXT + 1], action[T48_NOTE_ACTION + 1];
+    long long at, until;     /* ms (t48_now_ms); until 0: listed until seen */
+    long long when;          /* time(NULL), for the list */
+};
+void notify_post(const char *app, const struct t48_msg_notify *m);   /* from the app in front or its agent */
+void notify_cancel(const char *app, uint32_t id);
+void notify_forget_app(const char *app);
+int notify_cap(const char *app);             /* the highest level the owner allows it, -1: none */
+int notify_interrupts(const char *app);      /* its urgent ones may open it over another app */
+int notify_count(void);
+int notify_unseen(void);                     /* level 1 and up: the message lamp and the idle screen's line */
+const struct note *notify_get(int i);        /* newest first */
+void notify_open(int i);                     /* its app, with its action; it is seen, and goes */
+void notify_remove(int i);
+void notify_clear(void);
+int notify_idle_line(char *out, size_t n);   /* 1 and the idle screen's line, or 0 */
+void notify_draw_banner(void);               /* over the shell's own screens */
+int notify_banner_key(int code, int down);   /* 1: the banner took it */
+int notify_banner_touch(int x, int y);
+int notify_banner_showing(void);
+void notify_list_open(void);
+void notify_draw_list(void);
+void notify_list_key(int code);
+void notify_list_soft(int b);
+void notify_list_touch(int x, int y);
+int notify_timeout(long long now);
+void notify_tick(long long now);
+const char *notify_state(const char *key);
+/* from notify.c back to the shell */
+void shell_notes_changed(void);              /* redraw what shows them */
+void shell_show_notes(int on);               /* the Notifications screen, or back from it */
+void shell_open_app_action(const char *id, const char *action);   /* open it, and give it OPENED */
+
+/* ---------- apps' agents (agents.c, level 12) ---------- */
+
+#define MAX_AGENTS 8
+void agents_sync(void);                      /* start and stop them to match what is installed and allowed */
+void agents_stop_all(void);
+int agents_fds(struct pollfd *p, int max, int *which);
+void agents_readable(int i);
+int agents_timeout(long long now);
+void agents_tick(long long now);
+int agents_reaped(pid_t pid, int status);    /* 1 if that was an agent */
+const char *agents_state(const char *key);
+
 /* ---------- the one running app ---------- */
 
 enum app_state { APP_NONE, APP_STARTING, APP_RUNNING, APP_PAUSING, APP_STOPPED, APP_QUITTING };
@@ -570,6 +627,7 @@ int app_takes_calls(void);                 /* ...and shows incoming calls itself
 int app_volume_keys(void);                 /* the app in front holds its own volume and has the volume keys (level 10) */
 int app_volume_for(int shared);            /* the Apps volume to play at: the app's own while it holds one, else shared */
 void app_call_notify(int ringing, const char *number, const char *name);   /* CALL to the app */
+void app_opened(const char *action);       /* OPENED to the app (level 12): one of its notifications was opened */
 void app_send(int type, const void *payload, size_t len);   /* a message to the app, whatever its state */
 void app_sound_link(void);                 /* the audio service is there (again): hand it the app's ring */
 int app_flip(void);                        /* the flip buffer the app last asked for, -1: it draws by DAMAGE */

@@ -1,6 +1,6 @@
 # The app protocol
 
-API level 11. This is the contract between the shell (`t48-shell`) and an app. `libt48` wraps it for C programs, but an app in any language can speak it directly. The C definitions are in [`libt48/include/t48_proto.h`](../libt48/include/t48_proto.h). The design reasons are in [architecture.md](architecture.md#screen-and-input).
+API level 12. This is the contract between the shell (`t48-shell`) and an app. `libt48` wraps it for C programs, but an app in any language can speak it directly. The C definitions are in [`libt48/include/t48_proto.h`](../libt48/include/t48_proto.h). The design reasons are in [architecture.md](architecture.md#screen-and-input).
 
 ## What an app is given
 
@@ -17,6 +17,7 @@ The shell starts the app's program from inside the app's folder, as an unprivile
 | `T48_SOUND_FD` | level 4, with the `audio-out` permission: number of an open file holding the sound ring (7 today). See [Sound](#sound) |
 | `T48_MIC_FD` | level 7, with the `audio-in` permission: number of an open file holding the microphone ring (8 today). See [Microphone](#microphone) |
 | `T48_MODULES` | level 9: the folders of the app's installed [modules](#modules), in order of id, with colons between. Not set when it has none |
+| `T48_AGENT` | level 12: `1` in the app's [agent](#agents), which is given no screen buffer and none of the descriptors after the socket. Not set in the app |
 
 The app has no access to the framebuffer, the input devices or the sound hardware and does not need any.
 
@@ -65,6 +66,7 @@ Shell to app:
 | 16 | SIP_NOTIFY | level 11: `u8 slot, u8 0, u16 body_len, char event[64], char content_type[64]`, then the body. A NOTIFY came to one of them |
 | 17 | SIP_RESPONSE | level 11: `u32 token, u16 code, u16 0, char reason[64]`. The final answer to SIP_REQUEST; code 0: not sent, and why |
 | 18 | CALL_STATE | level 11: `u8 state, u8 slot, u16 code, char peer[128], char reason[64]`. The app's own [call](#calls) changed: 0 idle, 1 calling, 2 ringing, 3 up |
+| 20 | OPENED | level 12: `char action[64]`, NUL padded. One of the app's [notifications](#notifications) was opened, by the owner or by the shell, and this is its action. Sent after START to an app started for it, and before RESUME to one that was waiting |
 | 19 | MCAST_STATE | level 11: `u8 state, u8 receiving, u16 0, char group[24], char from[48], char reason[64]`. Its [multicast group](#multicast) changed: 0 off, 1 listening, 2 talking, 3 paused |
 
 App to shell:
@@ -92,6 +94,8 @@ App to shell:
 | 0x93 | MCAST_JOIN | level 11: `char group[24], char codec[32], u8 pt, u8 0 x 3`. Listen to a [multicast group](#multicast) |
 | 0x94 | MCAST_LEAVE | level 11: none. Leave it |
 | 0x95 | MCAST_TALK | level 11: `u8 on, u8 0 x 3`. Send my microphone to it (1), or stop (0) |
+| 0x96 | NOTIFY | level 12: `u32 id, u8 level, u8 sound, u16 0, u32 ttl_s, char title[48], char text[96], char action[64]`, texts NUL padded. Something happened: a [notification](#notifications) |
+| 0x97 | NOTIFY_CANCEL | level 12: `u32 id`. That one is over |
 
 Key codes: digits, `*` and `#` are their ASCII characters; up 0x100, down 0x101, left 0x102, right 0x103, OK 0x104, back 0x105. Level 3: the four soft keys of a phone that has them, left to right, 0x110 to 0x113.
 
@@ -291,6 +295,43 @@ Level 11, for an app whose manifest has the `multicast` permission and that answ
 
 With libt48: `t48_mcast_join()`, `t48_mcast_leave()`, `t48_mcast_talk()`, and `T48_EV_MCAST` with the state, and `id` 1 while a stream comes in; `t48_mcast_from()` and `t48_mcast_reason()` say the rest. [`shell/tests/sipapp.c`](../shell/tests/sipapp.c) joins a group and talks to it.
 
+## Notifications
+
+Level 12, from an app that answered READY with 12 or more, in front or not, and from its [agent](#agents). The app says what happened and how much it matters; the shell decides how it is shown, from that and what the owner allows the app (Settings, App settings, Notifications). No app picks lamps, sounds or the screen itself, so every app behaves the same way and the owner has one place to say what each may do.
+
+| `level` | | Shown |
+|---|---|---|
+| 0 | info | listed, quietly |
+| 1 | notice | and a line on the idle screen, the message lamp (slow) and a soft sound |
+| 2 | alert | and it lights the screen, with a banner over the shell's own screens for 10 s (OK opens it, X puts it away), and sounds |
+| 3 | urgent | and it opens the app by itself, with its action, when the phone is idle (the idle screen, Apps, the call list, Notifications) |
+
+- **`sound`** is a hint: 0 the level's own (a tick for a notice, the alert for an alert or urgent one), 1 none, 2 doorbell, 3 chime, 4 alert, 5 tick. They are built in and short, and play once on the loudspeaker at the ringer volume ([audiod.md](audiod.md)). An app's notifications make a sound at most every 3 s.
+- **`id`** is the app's own: a second NOTIFY with the same id replaces the first, as the newest. NOTIFY_CANCEL takes it out of the list.
+- **`action`** comes back in OPENED when the notification is opened: by the owner from the banner or the list, or by the shell for an urgent one. The app should then show what it is about (the camera that saw something). The notification is then seen and leaves the list.
+- **`ttl_s`**: it leaves the list by itself after that many seconds; 0 keeps it until it is seen.
+- **Calls always win.** While the phone rings, is in a call, or Do not disturb is on, nothing sounds, lights the screen or opens: it is listed and the lamp says so.
+- **Another app in front is never interrupted.** Its notifications are listed, and sound, with no banner over it. The owner may let one app's urgent notifications open it over others (Settings, App settings, Interrupt other apps). An urgent one opens the app at most every 10 s.
+- **The owner's cap.** For each app the owner chooses All, Alerts (urgent becomes alert), Quiet (notices at most) or Off (nothing is kept). The settings file `notify` holds it ([settings.md](settings.md)).
+- **The list**: the Notifications screen, newest first, from the Message key (which calls voicemail when nothing is listed; the screen has a Voicemail button while messages wait) or a touch on the idle screen's line. OK or a touch opens one; Clear and Clear all; Right clears the chosen one. 32 are kept, 20 from any one app: past that, the oldest go.
+
+With libt48: `t48_note(id, level, sound, title, text, action, ttl_s)` and `t48_note_cancel(id)`; `T48_EV_OPENED` and `t48_opened_action()`; `t48_note_ok()` is 0 on an older shell. [`shell/tests/notifier.c`](../shell/tests/notifier.c) sends them from its agent and from the front.
+
+## Agents
+
+Level 12. An agent is a second program in the app's folder that runs while the app is closed, to watch for something (a camera, a mailbox, a server) and send [notifications](#notifications). The manifest names it:
+
+```json
+"agent": { "exec": "cameras-agent" },
+"permissions": ["network", "background"]
+```
+
+- **Only with the owner's leave.** It needs the `background` permission, and runs only once the owner has switched on Run in the background for the app (Settings, App settings; off when installed). The settings file `agents` holds it.
+- **Started by the shell**, as the app's own user, from inside the app's folder, with the app's `T48_APP_DATA` and its settings. It runs whether the app is open or not, and the two may talk over a socket in the app's folder; the shell takes no part. It is started at boot, when switched on, and again when the app is updated or its settings change. When it is switched off, or the app removed, it is sent QUIT.
+- **Its socket** speaks a little of the protocol: HELLO (flag 8, `T48_HELLO_AGENT`: no screen, width, height and size 0), the SETTING messages and START; it answers READY, then sends NOTIFY and NOTIFY_CANCEL. QUIT means go, within one second. Nothing else is sent to it, and anything else it sends is ignored.
+- **Limits.** It runs at `nice` 10 with 8 MB of address space (`RLIMIT_AS`), and is killed if it uses more than 20 % of the CPU over a minute. One that stops is started again after 1 s, then 2, 4 and so on up to 5 minutes; a minute of running resets that. Eight agents run at most.
+- **The program**: one static program like an app's, small, as it is always running. With libt48: `t48_agent_init()` in place of `t48_app_init()`, then `t48_poll()`, `t48_timer()`, `t48_watch_fd()`, `t48_setting()` and `t48_note()` as for an app; `t48_is_agent()` says which it is, so one program can be both.
+
 ## The theme
 
 The owner picks one of three themes (Settings, Screen, Theme, or the web setup page: [design](design/README.md)). The shell tells each app which in a THEME message before START, and again at once when it changes; an app that is frozen finds the message waiting ahead of RESUME. An app that takes its colours from it looks like the rest of the phone. With libt48 that is `t48_theme_now()`, the event `T48_EV_THEME` (draw everything again), and nothing else: the fonts, the keyboard and the `t48_ui_*` parts follow by themselves.
@@ -344,7 +385,7 @@ An app written for level 1 skips THEME and never looks at the font file: it keep
 4. QUIT means go. An app still there after one second is killed. An app may also just exit when it is finished: exit status 0 returns to the launcher quietly, anything else (or a crash) shows the owner a message.
 5. An app that stops reading its socket for so long that the shell cannot queue more events is killed.
 
-Only one app runs at a time. Opening another closes the first.
+Only one app runs at a time. Opening another closes the first. Apps' [agents](#agents) are not apps: they run beside whichever app is open.
 
 ## Modules
 
@@ -391,11 +432,12 @@ An installed app is a folder holding `manifest.json`, the program and an icon. T
 ```
 
 - `id` (a-z, 0-9, `-`, `.`, `_`), `exec` (a path inside the folder) and `api` are required. An app asking for a higher API level than the shell speaks is not listed.
+- `agent` (level 12): `{"exec": "PATH"}`, a program inside the folder that runs in the background ([Agents](#agents)). It needs `"api": 12` or more.
 - `"screen": "any"` (level 6): the app lays itself out for whatever size HELLO gives, and gets the screen's own ([The screen](#the-screen)). Without it the app is promised 800 x 480. It needs no higher `api`: a shell older than level 6 ignores the word, and its screen is 800 x 480 anyway.
 - `name`, `version` and `description` are shown to the owner; `t48-pack` (in the SDK) needs `name` and `version`, and copies `description` into the feed.
 - `category`: one of `General`, `Games`, `Radio`, `Tools`, `Media`, as written. The app manager groups apps by it ([apps.md](apps.md)); without one the app is General. `t48-pack` refuses any other value and copies it into the feed. Older firmware ignores it.
 - `icon` is a binary PPM (P6) up to 96 x 96 for now; without one the launcher shows the name's first letter. PNG will follow when libt48 can read it.
-- `permissions` is shown to the owner by the app manager ([apps.md](apps.md)). `audio-out` is enforced: without it the app is given no [sound](#sound). `lamps` is enforced: without it the app cannot set a [lamp](#lamps). `audio-in` is enforced: without it the app is given no [microphone](#microphone). `override-phone` is enforced: without it the app gets no [phone keys](#phone-keys). `serial` is enforced: without it the app is told of no [serial port](#serial-ports) and given none. `sip` is enforced: without it the app has no [accounts](#sip-accounts) of its own and makes no [calls](#calls). `multicast` is enforced: without it the app joins no [multicast group](#multicast). `network` is not enforced yet.
+- `permissions` is shown to the owner by the app manager ([apps.md](apps.md)). `audio-out` is enforced: without it the app is given no [sound](#sound). `lamps` is enforced: without it the app cannot set a [lamp](#lamps). `audio-in` is enforced: without it the app is given no [microphone](#microphone). `override-phone` is enforced: without it the app gets no [phone keys](#phone-keys). `serial` is enforced: without it the app is told of no [serial port](#serial-ports) and given none. `sip` is enforced: without it the app has no [accounts](#sip-accounts) of its own and makes no [calls](#calls). `multicast` is enforced: without it the app joins no [multicast group](#multicast). `background` is enforced: without it the app's [agent](#agents) is never run. `network` is not enforced yet.
 - `module_of` (level 9): the id of the app this package is a [module](#modules) of. Such a package needs `api` 9 or more and is never an app itself.
 - `settings`: each has a `key`, a `label`, a `type` (`text`, `number`, `bool` or `password`) and a `default`, and reaches the app as a SETTING message. The value is the manifest's default unless the owner has changed it in Settings, App settings ([settings.md](settings.md#an-apps-settings)), which keeps it in `/data/config/apps/<id>.conf`. Up to 32 (16 on older firmware, which ignores the rest); the rest are ignored. Two more words are optional, and older firmware ignores them, showing the settings in one list with the label alone:
   - `group`: the heading a setting is shown under, up to 47 characters. A heading goes where the group changes from the setting before, so keep a group's settings together; a setting with none has no heading. Labels can then be short: `"Name"` under `"Camera 1"`, not `"Camera 1 name"`. The phone's keyboard shows the two together, `Camera 1: Name`.

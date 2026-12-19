@@ -450,6 +450,78 @@ static int take(int *type, unsigned char *payload, size_t cap, size_t *len)
     return 1;
 }
 
+static int agent;                     /* started as the app's agent (level 12) */
+static char opened_action[T48_NOTE_ACTION + 1];
+
+int t48_note_ok(void) { return shell_api >= 12; }
+int t48_is_agent(void) { return agent; }
+const char *t48_opened_action(void) { return opened_action; }
+
+static void copy_pad(char *out, size_t n, const char *in)
+{
+    memset(out, 0, n);
+    if (in) strncpy(out, in, n - 1);
+}
+
+void t48_note(unsigned id, int level, int sound, const char *title, const char *text, const char *action, unsigned ttl_s)
+{
+    struct t48_msg_notify m;
+    if (shell_api < 12) return;
+    memset(&m, 0, sizeof m);
+    m.id = id;
+    m.level = (uint8_t)(level < T48_NOTE_INFO ? T48_NOTE_INFO : level > T48_NOTE_URGENT ? T48_NOTE_URGENT : level);
+    m.sound = (uint8_t)(sound < 0 || sound > T48_NOTE_SOUND_TICK ? T48_NOTE_SOUND_DEFAULT : sound);
+    m.ttl_s = ttl_s;
+    copy_pad(m.title, sizeof m.title, title);
+    copy_pad(m.text, sizeof m.text, text);
+    copy_pad(m.action, sizeof m.action, action);
+    send_msg(T48_MSG_NOTIFY, &m, sizeof m);
+}
+
+void t48_note_cancel(unsigned id)
+{
+    struct t48_msg_notify_cancel m = {id};
+    if (shell_api >= 12) send_msg(T48_MSG_NOTIFY_CANCEL, &m, sizeof m);
+}
+
+/* The agent's start: HELLO (with no screen), its settings, START; then READY */
+int t48_agent_init(void)
+{
+    const char *sfd = getenv(T48_ENV_SOCKET), *is = getenv(T48_ENV_AGENT);
+    unsigned char p[1024];
+    size_t len;
+    int type;
+
+    if (!sfd || !is || strcmp(is, "1")) {
+        fprintf(stderr, "libt48: not started by the shell as an agent\n");
+        return -1;
+    }
+    sock = atoi(sfd);
+    agent = 1;
+    for (;;) {
+        while (!take(&type, p, sizeof p - 1, &len)) {
+            if (closed) return -1;
+            fill_rx();
+        }
+        if (type == T48_MSG_HELLO && len >= T48_HELLO_V1_SIZE) {
+            struct t48_msg_hello h = {0};
+            memcpy(&h, p, len < sizeof h ? len : sizeof h);
+            shell_api = h.api;
+            if (len >= sizeof h) hello_flags = h.flags;
+        } else if (type == T48_MSG_SETTING && nsettings < NSETTINGS) {
+            p[len] = 0;
+            settings[nsettings++] = strdup((char *)p);
+        } else if (type == T48_MSG_START) {
+            break;
+        } else if (type == T48_MSG_QUIT) {
+            return -1;
+        }
+    }
+    struct t48_msg_ready r = {T48_API_LEVEL};
+    send_msg(T48_MSG_READY, &r, sizeof r);
+    return closed ? -1 : 0;
+}
+
 int t48_app_init(void)
 {
     const char *sfd = getenv(T48_ENV_SOCKET), *bfd = getenv(T48_ENV_BUFFER);
@@ -664,6 +736,12 @@ static int rx_event(t48_event *ev)
         if (type == T48_MSG_SIP_RESPONSE && len >= sizeof(struct t48_msg_sip_response)) { response_msg(p, ev); return 1; }
         if (type == T48_MSG_CALL_STATE && len >= sizeof(struct t48_msg_call_state)) { appcall_msg(p, ev); return 1; }
         if (type == T48_MSG_MCAST_STATE && len >= sizeof(struct t48_msg_mcast_state)) { mcast_msg(p, ev); return 1; }
+        if (type == T48_MSG_OPENED && len >= sizeof(struct t48_msg_opened)) {
+            memcpy(opened_action, p, T48_NOTE_ACTION);
+            opened_action[T48_NOTE_ACTION] = 0;
+            ev->type = T48_EV_OPENED;
+            return 1;
+        }
         if (type == T48_MSG_PORT_OPENED && len >= sizeof(struct t48_msg_port_opened)) {
             /* not asked for, or after its asker gave up: the port is not wanted */
             struct t48_msg_port_opened o;

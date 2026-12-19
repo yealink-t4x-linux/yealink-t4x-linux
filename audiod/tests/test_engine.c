@@ -120,6 +120,38 @@ int main(void)
 	CHECK(tone_amp(spk_out + 160, 960, 770) > 4000 && tone_amp(spk_out + 160, 960, 1336) > 4000);
 	CHECK(!engine_sounding(&e));
 
+	/* a notification's sound (SOUND): on hook, once, then it ends by itself */
+	engine_set_route(&e, T48AC_ROUTE_NONE);
+	engine_set_volume(&e, T48AC_VOL_RINGER, 15);
+	run(&e, 1);
+	engine_sound(&e, T48AC_SOUND_DOORBELL);
+	CHECK(engine_sounding(&e) && engine_hw_row(&e) == ROUTE_ALERT);
+	run(&e, 1);
+	CHECK(tone_amp(spk_out + 1600, 6400, 659) > SPK_LIMIT * 0.9);	/* ding, on the limit at 15 */
+	CHECK(tone_amp(spk_out + 13000, 3000, 523) > SPK_LIMIT * 0.5);	/* dong, coming in */
+	run(&e, 1);
+	CHECK(!engine_sounding(&e) && rms(spk_out + 14000, N - 14000) == 0);	/* the second note ends at 1.81 s */
+	run(&e, 1);
+	CHECK(rms(spk_out, N) == 0);	/* once, not again */
+	engine_sound(&e, T48AC_SOUND_TICK);
+	run(&e, 1);
+	CHECK(!engine_sounding(&e) && tone_amp(spk_out, 640, 1600) > SPK_LIMIT * 0.1);
+	engine_sound(&e, 99);			/* nonsense: nothing */
+	CHECK(!engine_sounding(&e));
+	/* calls win: not over a call, and a route or the ringer stops one that is playing */
+	engine_set_route(&e, T48AC_ROUTE_HANDSET);
+	engine_sound(&e, T48AC_SOUND_ALERT);
+	run(&e, 1);
+	CHECK(tone_amp(spk_out, N, 1175) < 30);
+	engine_set_route(&e, T48AC_ROUTE_NONE);
+	engine_sound(&e, T48AC_SOUND_DOORBELL);
+	engine_set_ring(&e, 1);
+	run(&e, 1);
+	engine_set_ring(&e, 0);
+	CHECK(tone_amp(spk_out + 3200, N - 3200, 659) < 60);
+	run(&e, 1);
+	CHECK(!engine_sounding(&e));
+
 	/* the ringer. On hook: the ring melody, at the ringer volume, for the
 	 * loudspeaker (the alert row), and still nothing from the microphone */
 	engine_set_route(&e, T48AC_ROUTE_NONE);

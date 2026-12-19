@@ -97,6 +97,16 @@ enum t48ac_ringtone {
 };
 #define T48AC_CUSTOM_MAX (10 * 16000)	/* ten seconds */
 
+/* A notification's sound (SOUND): built in, short, played once */
+enum t48ac_sound {
+	T48AC_SOUND_STOP     = 0,
+	T48AC_SOUND_DOORBELL = 1,	/* ding-dong */
+	T48AC_SOUND_CHIME    = 2,	/* two rising notes */
+	T48AC_SOUND_ALERT    = 3,	/* two short beeps, twice */
+	T48AC_SOUND_TICK     = 4,	/* one soft tick */
+	T48AC_SOUND_COUNT
+};
+
 enum t48ac_type {
 	/* shell to service */
 	T48AC_HELLO  = 1,	/* u16 version. Answered with STATE. */
@@ -138,6 +148,11 @@ enum t48ac_type {
 				 * more (issue #58): on Yealink's 0.6 A adapter
 				 * a loud sound can freeze the phone (#57).
 				 * 0, as at start, is the limit as measured. */
+	T48AC_SOUND  = 13,	/* u8 t48ac_sound: play it once, from the
+				 * loudspeaker at the ringer volume; STOP stops
+				 * it. Not while RING is on, a TONE plays or a
+				 * route is set: then nothing is played, and
+				 * one that is playing stops. */
 
 	/* service to shell */
 	T48AC_STATE  = 0x81,	/* struct t48ac_state; sent in answer to HELLO
@@ -192,6 +207,7 @@ struct t48ac_state {
  *    call waiting beep on that route, so the melody can never reach an
  *    earpiece. When a ringing call is answered send RING 0 before ROUTE.
  *  - MUTE silences the microphone only. It is cleared by ROUTE NONE.
+ *  - SOUND: from the loudspeaker at the ringer volume, on hook only.
  *  - An app's sound: from the loudspeaker at the app volume, through the
  *    loudspeaker's limit. With a route set and nothing else on it, on that
  *    route. Calls win: while RING is on, a TONE plays, or a route is set

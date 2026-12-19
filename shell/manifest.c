@@ -185,6 +185,16 @@ int manifest_read(const char *dir, struct manifest *m, char *err, size_t errn)
         return -1;
     }
 
+    /* "agent" (level 12): {"exec": "..."}, a second program of the app's that runs in the background
+     * (docs/app-protocol.md#agents); it is started only with the "background" permission and the owner's leave */
+    const char *ag = t48_json_get(txt, e, "agent");
+    if (ag && (!t48_json_str(t48_json_get(ag, e, "exec"), e, m->agent, sizeof m->agent) || !m->agent[0] ||
+               m->agent[0] == '/' || strstr(m->agent, "..") || m->api < 12)) {
+        snprintf(err, errn, "\"agent\" needs app API 12 and an \"exec\" inside the app's folder");
+        free(txt);
+        return -1;
+    }
+
     char icon[128];
     if (t48_json_str(t48_json_get(txt, e, "icon"), e, icon, sizeof icon) && icon[0] && icon[0] != '/' &&
         !strstr(icon, "..")) {

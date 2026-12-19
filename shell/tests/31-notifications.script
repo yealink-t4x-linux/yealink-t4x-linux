@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Notifications and agents (level 12, docs/app-protocol.md#notifications). tests/notifier.c is an app with an
+# agent: the agent sends what simdata/appdata/notifier/cmd says, as a real one would on what it watches.
+# Each level shown as it should be from the idle screen, the banner, opening with an action (by the owner and by
+# the shell), the list from the Message key, Do not disturb, the owner's cap, cancelling, and the agent run,
+# started again when its settings change, after a crash, and stopped when the owner turns it off.
+run mkdir -p simdata/installed simdata/appdata/notifier simdata/config && cp -r extra/notifier simdata/installed/
+run sh -c 'echo notifier=on > simdata/config/agents'
+wait 200
+# the launcher reads the apps again, and the agent starts
+key ok
+expect launcher
+key x
+expect idle
+waitlog agent notifier started
+waitlog notifier-agent: started, greeting hello, notify yes
+waitstate agent.notifier running
+# a notice: listed, the message lamp, a tick and the idle screen's line; nothing opens
+run sh -c 'echo "notify 1 1 0 Parcel|At the door|cam=1 package" > simdata/appdata/notifier/cmd'
+waitlog notify: notifier 1 level 1: Parcel
+waitlog notify: sound tick
+waitstate notify.count 1
+expect idle
+waitstate notes Parcel
+expectstate led.message slow
+expectstate notify.banner -
+# an alert: a banner over the idle screen, and OK opens the app with its action
+wait 3000
+run sh -c 'echo "notify 2 2 0 Person|Porch camera|cam=2 people" > simdata/appdata/notifier/cmd'
+waitlog notify: sound alert
+waitstate notify.banner Person
+waitstate notes Person_+1
+shot shots/notify-banner.png
+key ok
+waitlog notifier: started
+waitlog notifier: opened cam=2 people
+waitscreen app
+expectstate notify.count 1
+# Home: the app waits, frozen
+key x 1000
+waitscreen launcher
+key x
+expect idle
+# urgent, from the idle screen: the doorbell, and the app opens by itself with its action
+wait 3000
+run sh -c 'echo "notify 3 3 2 Doorbell|Someone at the door|cam=1 visitor" > simdata/appdata/notifier/cmd'
+waitlog notify: sound doorbell
+waitlog notify: opening notifier
+waitlog notifier: opened cam=1 visitor
+waitscreen app
+expectstate notify.count 1
+# the app in front sends one itself: listed, with no banner over it
+run sh -c 'echo "notify 4 2 1 Self|From the app|self" > simdata/appdata/notifier/appcmd'
+waitlog notifier: sent 4 level 2
+waitstate notify.count 2
+expectstate notify.banner -
+expect app
+key x 1000
+waitscreen launcher
+key x
+expect idle
+# the list, from the Message key: newest first, and OK opens the one chosen
+key message
+expect notifications
+expectstate notify.top Self
+shot shots/notify-list.png
+key down
+expectstate notify.sel 1
+key ok
+waitlog notifier: opened cam=1 package
+waitscreen app
+expectstate notify.count 1
+key x 1000
+waitscreen launcher
+key x
+expect idle
+# Do not disturb: an urgent one is listed, and nothing sounds or opens
+key right
+waitstate dnd on
+run sh -c 'echo "notify 5 3 2 Ring|Again|cam=1 visitor" > simdata/appdata/notifier/cmd'
+waitlog notify: quiet (do not disturb)
+expect idle
+waitstate notify.count 2
+key right
+waitstate dnd off
+# the owner's cap: quiet keeps it to a notice; off drops it
+run sh -c 'echo notifier=quiet > simdata/config/notify'
+run sh -c 'echo "notify 6 3 2 Capped|Only a notice|x" > simdata/appdata/notifier/cmd'
+waitlog notify: notifier 6 level 1 (capped): Capped
+expect idle
+run sh -c 'echo notifier=off > simdata/config/notify'
+run sh -c 'echo "notify 7 2 0 Dropped|Not shown|x" > simdata/appdata/notifier/cmd'
+waitlog notify: notifier: not allowed, dropped
+waitstate notify.count 3
+run rm simdata/config/notify
+# cancelled by the app
+run sh -c 'echo "cancel 6" > simdata/appdata/notifier/cmd'
+waitlog notify: notifier 6 cancelled
+waitstate notify.count 2
+# its settings change: the agent starts again with them
+run sh -c 'mkdir -p simdata/config/apps && echo greeting=bonjour > simdata/config/apps/notifier.conf'
+waitlog agent notifier: its app or settings changed
+waitlog notifier-agent: started, greeting bonjour
+# it crashes: started again a second later
+run sh -c 'echo crash > simdata/appdata/notifier/cmd'
+waitlog notifier-agent: crashing
+waitlog agent notifier gone
+waitlog notifier-agent: started, greeting bonjour
+# the owner turns it off: asked to quit
+run sh -c 'echo notifier=off > simdata/config/agents'
+waitlog notifier-agent: quitting
+waitstate agent.notifier off
+# the list again: Clear all, and the lamp goes out
+key message
+expect notifications
+touch 495 428
+waitstate notify.count 0
+expectstate led.message off
+key x
+expect idle
+expectstate notes -

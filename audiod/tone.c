@@ -72,6 +72,24 @@ static const struct tone_def tone_long  = { "long", seg_long, 2, 1, 0, 0 };
 static const struct tone_def tone_chime = { "chime", seg_chime, 4, 1, 0, 0 };
 static const struct tone_def tone_pulse = { "pulse", seg_pulse, 6, 1, 0, 0 };
 
+/* Notifications' sounds (SOUND), each once. The doorbell: two notes a major
+ * third apart, struck and dying away. The chime: two short rising notes. The
+ * alert: two quick beeps, twice. The tick: one soft click. */
+static const struct tone_seg seg_doorbell[] = { { 659, 0, 650, 16000, 0, 90 }, { 0, 0, 60, 0, 0, 0 },
+						{ 523, 0, 1100, 16000, 0, 250 } };
+static const struct tone_seg seg_nchime[]   = { { 784, 0, 160, 12000, 0, 30 }, { 0, 0, 40, 0, 0, 0 },
+						{ 1047, 0, 320, 12000, 0, 80 } };
+static const struct tone_seg seg_alert[]    = { { 1175, 0, 110, 14000, 0, 12 }, { 0, 0, 70, 0, 0, 0 },
+						{ 1175, 0, 110, 14000, 0, 12 }, { 0, 0, 350, 0, 0, 0 },
+						{ 1175, 0, 110, 14000, 0, 12 }, { 0, 0, 70, 0, 0, 0 },
+						{ 1175, 0, 110, 14000, 0, 12 } };
+static const struct tone_seg seg_tick[]     = { { 1600, 0, 40, 6000, 0, 8 } };
+static const struct tone_def tone_doorbell = { "doorbell", seg_doorbell, 3, 0, 0, 0 };
+static const struct tone_def tone_nchime   = { "notify chime", seg_nchime, 3, 0, 0, 0 };
+static const struct tone_def tone_alert    = { "alert", seg_alert, 7, 0, 0, 0 };
+static const struct tone_def tone_tick     = { "tick", seg_tick, 1, 0, 0, 0 };
+const struct tone_def *const tone_sounds[] = { 0, &tone_doorbell, &tone_nchime, &tone_alert, &tone_tick };
+
 const struct tone_def *const tone_ringtones[] = { &tone_ring, &tone_long, &tone_chime, &tone_pulse };
 const int tone_nringtones = 4;
 

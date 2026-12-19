@@ -25,7 +25,7 @@ Press **Down** on the idle screen, or touch **Settings**. Everything here can al
 | Screen | brightness, 1 to 10; the theme, from a small picture of each ([design](design/README.md)) | at once ([shell.md](shell.md#the-backlight)): the screen, the open app and the web setup page change together. The page also says when the screen dims and goes off |
 | Access | SSH on or off, the phone's host key, the keys that can log in, adding a first key; the web setup page on or off | at once ([access.md](access.md), [web.md](web.md)). Both are off until turned on here |
 | Apps | the app manager ([apps.md](apps.md)), and Allow apps from files, off until turned on here, after a question ([apps.md](apps.md#apps-from-a-file-or-an-address)) | at once |
-| App settings | each installed app's own settings, from its manifest | the next time the app is opened (an open app is closed) |
+| App settings | each installed app's own settings, from its manifest; and for an app of level 12, under Notifications: Run in the background (its [agent](app-protocol.md#agents), when it has one), Notifications (All, Alerts, Quiet, Off: how much [its notifications](app-protocol.md#notifications) may do) and Interrupt other apps | the next time the app is opened (an open app is closed); its agent within two seconds, started again with them; Notifications at once |
 | Update | the release channel (Stable or Testing), the daily check, and the buttons that check it, install what it has and restart ([below](#update)) | when a button is pressed and its question answered. Nothing is installed by itself |
 | About | firmware and shell version, app API level, kernel, address, MAC, memory, storage | |
 
@@ -50,6 +50,8 @@ Plain text in `/data/config`, one file per subject, `key=value` a line, `#` for 
 | `sip2` to `sip16` | accounts 2 to 16, the same keys |
 | | in each account file, for the shell (#77): `ringtone` (standard, long, chime, pulse, custom), `forward_always`, `forward_busy`, `forward_noanswer` (on or off), `forward_always_to`, `forward_busy_to`, `forward_noanswer_to` (a number or a SIP address), `forward_noanswer_after` (seconds, 20) |
 | `phone` | `default_account`: 1 to 16, the account calls go out from unless another is chosen. `dnd`: on or off. `dialplan`: a digit map ([phone.md](phone.md#dial-plan)); missing is the default. `block_direct`: on, or off (when missing), read by `t48-sip` when baresip starts |
+| `agents` | one key for each app whose agent the owner lets run, its id: `on`, or `off` (when missing) ([app-protocol.md](app-protocol.md#agents)) |
+| `notify` | for each app, by its id: `all` (when missing), `alerts`, `quiet` or `off`, the most its notifications may do; and `ID.interrupt`: `on` lets its urgent ones open it over another app, `off` (when missing) ([app-protocol.md](app-protocol.md#notifications)) |
 | `network` | `mode` (dhcp or static), `address`, `netmask`, `gateway`, `dns` |
 | `system` | `timezone`: a name from the list (`Europe/London`), or any POSIX TZ string (`XYZ-3`) for a zone the list lacks |
 | `audio` | `ringer`, `handset`, `speaker`, `headset`: 0 to 15 |
