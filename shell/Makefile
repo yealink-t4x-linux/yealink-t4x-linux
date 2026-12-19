@@ -73,7 +73,7 @@ $(O)/apps: $(LIB) tests/crasher.c tests/crasher.json
 # takes over the phone keys, and the same without the permission; for tests/serial/, the serial ports app and the
 # same without the permission; for tests/sound/volume.script an app that holds its own volume; for tests/sip/06-app-accounts.script
 # an app with SIP accounts of its own, and the same without the permission; for tests/27-app-settings-groups.script the clock with settings in groups
-$(O)/extra: $(LIB) tests/grouped.json tests/level2.c tests/level2.json tests/sneaky.c tests/sneaky.json tests/phonekeys.c tests/phonekeys.json tests/modhost.c tests/modhost.json tests/ownvolume.c tests/ownvolume.json tests/sipapp.c tests/sipapp.json $(wildcard ../libt48/examples/fliptest/* ../libt48/examples/tones/* ../libt48/examples/lamps/* ../libt48/examples/mic/* ../libt48/examples/ports/*)
+$(O)/extra: $(LIB) tests/grouped.json tests/many.json tests/level2.c tests/level2.json tests/sneaky.c tests/sneaky.json tests/phonekeys.c tests/phonekeys.json tests/modhost.c tests/modhost.json tests/ownvolume.c tests/ownvolume.json tests/sipapp.c tests/sipapp.json $(wildcard ../libt48/examples/fliptest/* ../libt48/examples/tones/* ../libt48/examples/lamps/* ../libt48/examples/mic/* ../libt48/examples/ports/*)
 	rm -rf $@ && mkdir -p $@/level2
 	cp -r ../libt48/$(O)/examples/fliptest $@/fliptest
 	cp -r ../libt48/$(O)/examples/tones $@/tones
@@ -109,6 +109,8 @@ $(O)/extra: $(LIB) tests/grouped.json tests/level2.c tests/level2.json tests/sne
 	sed -i -e 's/"id": "sipapp"/"id": "nosipapp"/' -e 's/"name": "SIP accounts"/"name": "No SIP accounts"/' -e 's/\["sip", "multicast"\]/[]/' $@/nosipapp/manifest.json
 	cp -r ../libt48/$(O)/examples/clock $@/grouped
 	cp tests/grouped.json $@/grouped/manifest.json
+	cp -r ../libt48/$(O)/examples/clock $@/many
+	cp tests/many.json $@/many/manifest.json
 	cp -r $@/phonekeys $@/nophonekeys
 	cp -r $@/phonekeys $@/phonekeysbusy
 	sed -i -e 's/"id": "phonekeys"/"id": "phonekeysbusy"/' -e 's/"name": "Phone keys"/"name": "Phone keys busy"/' -e 's/"default": "1"/"default": "0"/' $@/phonekeysbusy/manifest.json
