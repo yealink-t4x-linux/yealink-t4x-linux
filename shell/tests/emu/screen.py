@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # screen.py SOCKET: talk to t48-sim --emu as an emulator would (docs/emu-protocol.md)
-import json, socket, struct, sys
+import json, os, re, socket, struct, sys
+
+# the level this source's shell speaks (shell/emu_proto.h)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'emu_proto.h')) as f:
+    LEVEL = int(re.search(r'#define T48_EMU_LEVEL (\d+)', f.read()).group(1))
 
 s = socket.socket(socket.AF_UNIX)
 s.connect(sys.argv[1])
@@ -29,7 +33,7 @@ def send(t, p=b''):
 
 t, p = msg()
 hello = json.loads(p)
-assert t == 'S' and hello['emu'] == 1 and (hello['w'], hello['h']) == (800, 480), hello
+assert t == 'S' and hello['emu'] == LEVEL and (hello['w'], hello['h']) == (800, 480), hello
 t, p = msg()
 x, y, w, h = struct.unpack('<4H', p[:8])
 assert t == 'F' and (x, y, w, h) == (0, 0, 800, 480) and len(p) == 8 + w * h * 4, (t, x, y, w, h)

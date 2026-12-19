@@ -1,6 +1,6 @@
 # The emulator protocol
 
-Emulator level 1. This is the contract between an **emulator image** and the emulator that boots it on a PC, such as [yealink-t4x-emu](https://github.com/yealink-t4x-linux/yealink-t4x-emu). An image is the firmware's own programs built for a PC, with a screen and sound that go over Unix sockets instead of to the phone's hardware. Nothing on this page is in `system.img` or the phone's kernels.
+Emulator level 2. This is the contract between an **emulator image** and the emulator that boots it on a PC, such as [yealink-t4x-emu](https://github.com/yealink-t4x-linux/yealink-t4x-emu). An image is the firmware's own programs built for a PC, with a screen and sound that go over Unix sockets instead of to the phone's hardware. Nothing on this page is in `system.img` or the phone's kernels.
 
 The C definitions are in [`shell/emu_proto.h`](../shell/emu_proto.h). To build an image yourself, see [developing.md](developing.md#an-emulator-image). `emu/test.sh IMAGE` boots one and checks it.
 
@@ -17,7 +17,8 @@ Firmware from before level 1 has no emulator images.
 
 | Level | Added |
 |---|---|
-| 1 | Everything on this page |
+| 1 | Everything on this page but level 2 |
+| 2 | `bin/t48-tls`, the TLS helper ([tls.md](tls.md)): `t48-sim --emu` finds it beside itself and tells apps of it in `T48_TLS`, as the phone's shell does. The emulator passes nothing new |
 
 ## The image
 
@@ -27,7 +28,7 @@ The firmware's CI publishes `t48s-emu-linux-amd64.tar.gz` and `t48s-emu-linux-ar
 t48s-emu/
   info.json
   bin/    t48-shell, t48-sim, t48-app, t48-config (the last three link to t48-shell)
-          t48-audiod, t48-audioctl, t48-web
+          t48-audiod, t48-audioctl, t48-web, t48-tls (level 2)
           sip/   baresip, t48-sip, config, licences/
   apps/   the phone's built-in apps, built for the PC
   sdk/    laid out as the app SDK is (sdk/README.md), without the phone's compiler:

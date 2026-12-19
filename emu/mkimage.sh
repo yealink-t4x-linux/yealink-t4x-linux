@@ -39,6 +39,12 @@ make -s -j"$JOBS" -C "$SRC/shell" O="$W/shell" LIB="$L/libt48.a" EMU=1 T48_VERSI
 make -s -j"$JOBS" -C "$SRC/audiod" O="$W/audiod" EMU=1 LDFLAGS="-Wl,--gc-sections -lm" all
 make -s -j"$JOBS" -C "$SRC/webconfig" O="$W/web" LIB="$L/libt48.a" T48_VERSION="$VERSION" "$W/web/t48-web"
 install -m 0755 "$W/shell/t48-shell" "$W/audiod/t48-audiod" "$W/audiod/t48-audioctl" "$W/web/t48-web" "$I/bin/"
+# the TLS helper apps run (docs/tls.md; emulator level 2), against the phone's mbedTLS version built
+# here, linked statically: the system an image runs on has no mbedTLS
+echo "== the TLS helper"
+M=$(sh "$SRC/tools/host-mbedtls.sh" "$W/mbedtls")
+make -s -C "$SRC/tls" O="$W/tls" MBEDTLS="$M" "$W/tls/t48-tls"
+install -m 0755 "$W/tls/t48-tls" "$I/bin/"
 for n in t48-sim t48-app t48-config; do ln -s t48-shell "$I/bin/$n"; done
 
 # SIP: baresip with the firmware's modules, for this machine (sip/build.sh). It builds OpenSSL,

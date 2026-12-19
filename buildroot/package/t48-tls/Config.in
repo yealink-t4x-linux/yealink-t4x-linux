@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+config BR2_PACKAGE_T48_TLS
+	bool "t48-tls"
+	select BR2_PACKAGE_MBEDTLS
+	help
+	  The TLS helper for apps, from tls/ in this repo:
+	  /usr/bin/t48-tls. Apps run it for TLS connections rather than
+	  carrying TLS themselves (docs/tls.md).

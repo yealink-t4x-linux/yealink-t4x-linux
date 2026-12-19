@@ -84,7 +84,7 @@ int main(void)
         return 0;
     }
     if (t48_app_init() < 0) return 1;
-    fprintf(stderr, "notifier: started\n");
+    fprintf(stderr, "notifier: started, tls %s\n", t48_tls_ok() ? "yes" : "no");
     draw("Waiting");
     t48_timer(0, 100, 1);
     while (t48_poll(&ev, -1) >= 0) {

@@ -12,11 +12,13 @@
  * Levels:
  *  1 the screen socket (S, F, J out; K, T, H, R in), the sound socket (16 kHz
  *    mono s16le both ways), t48-sim --emu, t48-audiod --backend web:, the
- *    image layout and info.json, and t48-app's T48_HOST_BUILD. */
+ *    image layout and info.json, and t48-app's T48_HOST_BUILD.
+ *  2 bin/t48-tls, the TLS helper, which t48-sim --emu tells apps of (T48_TLS)
+ *    as the phone's shell does; the emulator passes nothing new. */
 #ifndef T48_EMU_PROTO_H
 #define T48_EMU_PROTO_H
 
-#define T48_EMU_LEVEL 1
+#define T48_EMU_LEVEL 2
 
 /* Screen socket. Every message both ways is
  *     u32 length (little-endian, counting the type byte) | u8 type | payload */

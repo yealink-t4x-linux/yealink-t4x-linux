@@ -136,6 +136,8 @@ static void start(struct agent *a, const struct manifest *m)
         setenv(T48_ENV_SOCKET, "3", 1);
         setenv(T48_ENV_AGENT, "1", 1);
         setenv(T48_ENV_APP_ID, m->id, 1);
+        if (opt.tls && access(opt.tls, X_OK) == 0) setenv(T48_ENV_TLS, opt.tls, 1);
+        else unsetenv(T48_ENV_TLS);
         setenv(T48_ENV_APP_DATA, data, 1);
         setenv("HOME", data, 1);
         unsetenv(T48_ENV_BUFFER);
