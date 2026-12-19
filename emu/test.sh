@@ -25,7 +25,7 @@ assert i['emu'] == int(sys.argv[2]), i['emu']
 END
 pass "info.json has every field, at this source's emulator level"
 case "$(uname -m)" in x86_64) want=x86-64;; aarch64) want=aarch64;; *) want=;; esac
-for f in t48-shell t48-audiod t48-audioctl t48-web sip/baresip; do
+for f in t48-shell t48-audiod t48-audioctl t48-web t48-tls sip/baresip; do
     file -L "$I/bin/$f" | grep -q "ELF.*$want" || fail "bin/$f is not for this machine: $(file -L "$I/bin/$f")"
 done
 pass "the programs are for this machine ($want)"
@@ -56,6 +56,9 @@ for i in $(seq 50); do [ -S "$T/screen.sock" ] && break; sleep 0.2; done
 python3 "$HERE/../shell/tests/emu/screen.py" "$T/screen.sock" || fail "the screen socket"
 grep -q "connected to baresip" "$T/shell.log" || fail "the shell did not reach baresip"
 pass "the screen socket, and the shell with baresip"
+grep -q "apps' TLS helper: .*/bin/t48-tls\$" "$T/shell.log" || fail "the shell did not find the image's TLS helper"
+"$I/bin/t48-tls" --status 1 127.0.0.1 9 2>/dev/null | grep -q "^error connect " || fail "the TLS helper"
+pass "the TLS helper, and the shell tells apps of it"
 python3 - "$T/sound.sock" <<'END' || fail "the sound socket"
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX)
