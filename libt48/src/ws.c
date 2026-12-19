@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* libt48: a small WebSocket client (RFC 6455), plain ws:// for now.
+/* libt48: a small WebSocket client (RFC 6455): ws://, and wss:// through
+ * the firmware's TLS helper (tls.c, docs/tls.md).
  *
  * The frame decoder is from M0LTE/esp32-knob-pages main/ws_parse.c (AGPL-3.0),
  * by way of the firmware repo's old native/ws_parse.c; the connection handling
@@ -27,6 +28,7 @@
 
 struct t48_ws {
     int fd;
+    int tls;                /* the helper's socket: closed with t48_tls_close */
     int closing;
     unsigned char *buf;     /* message being reassembled; one spare byte for a NUL */
     size_t cap, len;
@@ -220,14 +222,15 @@ int t48_ws_read(t48_ws *ws, t48_ws_cb cb, void *ctx)
 
 int t48_ws_parse_url(const char *url, char *host, size_t hn, int *port, char *path, size_t pn)
 {
-    if (strncmp(url, "ws://", 5)) return 0;
-    const char *h = url + 5, *slash = strchr(h, '/'), *colon = strchr(h, ':');
+    int tls = !strncmp(url, "wss://", 6);
+    if (!tls && strncmp(url, "ws://", 5)) return 0;
+    const char *h = url + (tls ? 6 : 5), *slash = strchr(h, '/'), *colon = strchr(h, ':');
     const char *hend = slash ? slash : h + strlen(h);
     if (colon && colon < hend) {
         *port = atoi(colon + 1);
         hend = colon;
     } else {
-        *port = 80;
+        *port = tls ? 443 : 80;
     }
     if (hend == h || (size_t)(hend - h) >= hn) return 0;
     memcpy(host, h, (size_t)(hend - h));
@@ -254,6 +257,11 @@ static void ws_key(const uint8_t rnd[16], char out[25])
 
 t48_ws *t48_ws_open(const char *url, int timeout_ms, size_t max_msg, char *err, size_t errn)
 {
+    return t48_ws_open_tls(url, NULL, timeout_ms, max_msg, err, errn);
+}
+
+t48_ws *t48_ws_open_tls(const char *url, const t48_tls_opts *tls, int timeout_ms, size_t max_msg, char *err, size_t errn)
+{
     static int seeded;
     char host[128], path[256], ps[12], key[25], req[512];
     int port, s = -1;
@@ -266,8 +274,18 @@ t48_ws *t48_ws_open(const char *url, int timeout_ms, size_t max_msg, char *err, 
     t48_ws *ws;
 
     if (!seeded) { srand((unsigned)time(NULL) ^ (unsigned)getpid()); seeded = 1; }
-    if (!t48_ws_parse_url(url, host, sizeof host, &port, path, sizeof path)) { ERR("not a ws:// address"); return NULL; }
+    if (!t48_ws_parse_url(url, host, sizeof host, &port, path, sizeof path)) { ERR("not a ws:// or wss:// address"); return NULL; }
     snprintf(ps, sizeof ps, "%d", port);
+    int secure = !strncmp(url, "wss://", 6);
+    if (secure) {
+        /* the TLS helper connects and does the handshake; what is left is the same as ws:// */
+        t48_tls_opts o = tls ? *tls : (t48_tls_opts){0};
+        if (!o.timeout_s) o.timeout_s = (timeout_ms + 999) / 1000;
+        s = t48_tls_connect(host, ps, &o, NULL, err, errn);
+        if (s < 0) return NULL;
+        fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+        goto upgrade;
+    }
     if (getaddrinfo(host, ps, &hints, &res) != 0 || !res) { ERR("cannot find %s", host); return NULL; }
     s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s < 0) { freeaddrinfo(res); ERR("no socket"); return NULL; }
@@ -285,6 +303,7 @@ t48_ws *t48_ws_open(const char *url, int timeout_ms, size_t max_msg, char *err, 
         getsockopt(s, SOL_SOCKET, SO_ERROR, &e, &el);
         if (e) { ERR("%s", strerror(e)); goto fail; }
     }
+upgrade:
     for (int i = 0; i < 16; i++) rnd[i] = (uint8_t)rand();
     ws_key(rnd, key);
     int n = snprintf(req, sizeof req,
@@ -310,6 +329,7 @@ t48_ws *t48_ws_open(const char *url, int timeout_ms, size_t max_msg, char *err, 
     ws = calloc(1, sizeof *ws);
     if (!ws || !(ws->buf = malloc(max_msg + 1))) { free(ws); ERR("out of memory"); goto fail; }
     ws->fd = s;
+    ws->tls = secure;
     ws->cap = max_msg;
     ws->hneed = 2;
     size_t hl = (size_t)((end + 4) - (char *)head);
@@ -320,7 +340,8 @@ t48_ws *t48_ws_open(const char *url, int timeout_ms, size_t max_msg, char *err, 
     }
     return ws;
 fail:
-    close(s);
+    if (secure) t48_tls_close(s);
+    else close(s);
     return NULL;
 }
 
@@ -330,7 +351,8 @@ void t48_ws_close(t48_ws *ws)
 {
     if (!ws) return;
     if (!ws->closing) send_frame(ws, OP_CLOSE, "\x03\xe8", 2);  /* 1000: normal */
-    close(ws->fd);
+    if (ws->tls) t48_tls_close(ws->fd);
+    else close(ws->fd);
     free(ws->buf);
     free(ws);
 }

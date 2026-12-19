@@ -177,7 +177,84 @@ int t48_json_true(const char *v, const char *e);
 const char *t48_json_first(const char *arr, const char *e);                /* first element, or NULL */
 const char *t48_json_next(const char *v, const char *e);                   /* the one after v, or NULL */
 
-/* ---------- a WebSocket client (plain ws:// for now) ---------- */
+/* ---------- TLS through the firmware's helper ---------- */
+
+/* TLS without carrying it (level 12; docs/tls.md): the firmware's helper,
+ * t48-tls, makes the connection and does the TLS; the app gets a plain
+ * socket, and writes and reads it as if the server spoke plain text. All
+ * options may be 0 or NULL: then the server is checked against the phone's
+ * CA list, by the host's name, TLS 1.2 or 1.3, within 10 s.
+ *
+ *     t48_tls_opts o = {0};
+ *     o.pin = camera_fingerprint;          // a camera's own self-signed certificate
+ *     int fd = t48_tls_connect("192.168.1.75", "443", &o, &info, err, sizeof err);
+ *     ... write a request to fd, read the answer ...
+ *     t48_tls_close(fd);
+ *
+ * info (may be NULL) says how it went: the version, cipher, protocol chosen by
+ * ALPN, and the SHA-256 fingerprint of the server's certificate, which an app
+ * can keep and pass as pin next time (trust on first use). On failure: -1, the
+ * reason in err, and its kind in info->failure (resolve, connect, handshake,
+ * verify, pin, config). t48_tls_ok() is 0 when the phone has no helper. */
+typedef struct {
+    const char *ca;       /* a PEM file of CAs to trust; NULL: the phone's */
+    const char *pin;      /* trust only a certificate with this SHA-256 fingerprint (hex, colons allowed), whoever signed it */
+    int insecure;         /* check nothing about the server: encrypted, to whoever answers */
+    const char *sni;      /* the name sent and checked; NULL: host */
+    int no_sni;           /* send no name, check no name */
+    const char *alpn;     /* "h2,http/1.1": protocols to offer */
+    int tls13;            /* TLS 1.3 only */
+    int tls12;            /* TLS 1.2 only */
+    const char *cert, *key;   /* a client certificate and its key, PEM files */
+    int timeout_s;        /* connecting and the handshake; 0: 10 */
+} t48_tls_opts;
+typedef struct {
+    char version[16], cipher[64], alpn[32], fingerprint[65];
+    char failure[16];
+} t48_tls_info;
+int t48_tls_ok(void);
+int t48_tls_connect(const char *host, const char *port, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn);
+void t48_tls_close(int fd);
+
+/* ---------- an HTTP client (docs/tls.md#http) ---------- */
+
+/* HTTP/1.1, GET, POST or any method, to http:// or https:// (through the
+ * TLS helper, with these options; NULL: the phone's CA list). The connection
+ * is kept open between requests to the same server. A login in the address
+ * (http://user:password@host/) is sent as Basic or Digest, as the server
+ * asks. Redirects are not followed: the status and Location are yours.
+ * One request at a time per t48_http, from one thread.
+ *
+ *     t48_http *h = t48_http_new(NULL, 10000, 0);
+ *     t48_http_reply r;
+ *     if (t48_http_get(h, "https://api.example.org/v1/thing", &r, err, sizeof err) == 200) use(r.body, r.len);
+ *     t48_http_post(h, url, "application/json", json, strlen(json), &r, err, sizeof err);
+ *     t48_http_free(h);
+ */
+typedef struct t48_http t48_http;
+typedef struct {
+    int status;
+    char *body;          /* NUL terminated, len bytes; good until the next request on the same t48_http */
+    size_t len;
+    const char *head;    /* the status line and headers, a line each */
+} t48_http_reply;
+/* timeout_ms: for each request (0: 10 s); max_body: a bigger answer fails (0: 8 MB) */
+t48_http *t48_http_new(const t48_tls_opts *tls, int timeout_ms, size_t max_body);
+/* The status, or -1 with why in err. headers: more lines, each ending \r\n, or NULL. */
+int t48_http_request(t48_http *h, const char *method, const char *url, const char *headers, const void *body, size_t len,
+                     t48_http_reply *reply, char *err, size_t errn);
+int t48_http_get(t48_http *h, const char *url, t48_http_reply *reply, char *err, size_t errn);
+int t48_http_post(t48_http *h, const char *url, const char *content_type, const void *body, size_t len, t48_http_reply *reply,
+                  char *err, size_t errn);
+/* a header of the last reply, or NULL; good until the next call */
+const char *t48_http_header(t48_http *h, const char *name);
+/* how the last https:// connection was made: its certificate's fingerprint, to pin next time */
+const t48_tls_info *t48_http_tls_info(const t48_http *h);
+void t48_http_close(t48_http *h);   /* the connection now; the next request opens another */
+void t48_http_free(t48_http *h);
+int t48_http_parse_url(const char *url, int *tls, char *host, size_t hn, char *port, size_t pn, char *path, size_t pathn);
+
+/* ---------- a WebSocket client: ws://, and wss:// through the TLS helper ---------- */
 
 typedef struct t48_ws t48_ws;
 enum { T48_WS_TEXT = 1, T48_WS_BINARY = 2 };
@@ -185,11 +262,13 @@ enum { T48_WS_TEXT = 1, T48_WS_BINARY = 2 };
  * only during the call, and the callback may change it in place. */
 typedef void (*t48_ws_cb)(void *ctx, int type, unsigned char *data, size_t len);
 
-/* Connect to ws://host[:port][/path] and upgrade. Waits up to timeout_ms
+/* Connect to ws://host[:port][/path] or wss://... (through the TLS helper, the
+ * phone's CA list; t48_ws_open_tls for other options) and upgrade. Waits up to timeout_ms
  * (a name lookup may take longer; addresses do not). Messages bigger than
  * max_msg are dropped. NULL on failure, with a short reason in err. Call
  * t48_ws_read once straight away: frames may have come with the answer. */
 t48_ws *t48_ws_open(const char *url, int timeout_ms, size_t max_msg, char *err, size_t errn);
+t48_ws *t48_ws_open_tls(const char *url, const t48_tls_opts *tls, int timeout_ms, size_t max_msg, char *err, size_t errn);
 /* for t48_watch_fd */
 int t48_ws_fd(const t48_ws *ws);
 /* Take what has arrived and call cb for each whole message; pings are
@@ -197,7 +276,7 @@ int t48_ws_fd(const t48_ws *ws);
 int t48_ws_read(t48_ws *ws, t48_ws_cb cb, void *ctx);
 int t48_ws_send_text(t48_ws *ws, const char *text, size_t len);
 void t48_ws_close(t48_ws *ws);
-/* split a ws:// address: 1 if it is one */
+/* split a ws:// or wss:// address: 1 if it is one (port 80 or 443 unless given) */
 int t48_ws_parse_url(const char *url, char *host, size_t hn, int *port, char *path, size_t pn);
 
 /* ---------- an on-screen keyboard ---------- */
@@ -299,42 +378,6 @@ void t48_note_cancel(unsigned id);
 /* After T48_EV_OPENED: the action of the notification that was opened; good until the next */
 const char *t48_opened_action(void);
 
-/* TLS without carrying it (level 12; docs/tls.md): the firmware's helper,
- * t48-tls, makes the connection and does the TLS; the app gets a plain
- * socket, and writes and reads it as if the server spoke plain text. All
- * options may be 0 or NULL: then the server is checked against the phone's
- * CA list, by the host's name, TLS 1.2 or 1.3, within 10 s.
- *
- *     t48_tls_opts o = {0};
- *     o.pin = camera_fingerprint;          // a camera's own self-signed certificate
- *     int fd = t48_tls_connect("192.168.1.75", "443", &o, &info, err, sizeof err);
- *     ... write a request to fd, read the answer ...
- *     t48_tls_close(fd);
- *
- * info (may be NULL) says how it went: the version, cipher, protocol chosen by
- * ALPN, and the SHA-256 fingerprint of the server's certificate, which an app
- * can keep and pass as pin next time (trust on first use). On failure: -1, the
- * reason in err, and its kind in info->failure (resolve, connect, handshake,
- * verify, pin, config). t48_tls_ok() is 0 when the phone has no helper. */
-typedef struct {
-    const char *ca;       /* a PEM file of CAs to trust; NULL: the phone's */
-    const char *pin;      /* trust only a certificate with this SHA-256 fingerprint (hex, colons allowed), whoever signed it */
-    int insecure;         /* check nothing about the server: encrypted, to whoever answers */
-    const char *sni;      /* the name sent and checked; NULL: host */
-    int no_sni;           /* send no name, check no name */
-    const char *alpn;     /* "h2,http/1.1": protocols to offer */
-    int tls13;            /* TLS 1.3 only */
-    int tls12;            /* TLS 1.2 only */
-    const char *cert, *key;   /* a client certificate and its key, PEM files */
-    int timeout_s;        /* connecting and the handshake; 0: 10 */
-} t48_tls_opts;
-typedef struct {
-    char version[16], cipher[64], alpn[32], fingerprint[65];
-    char failure[16];
-} t48_tls_info;
-int t48_tls_ok(void);
-int t48_tls_connect(const char *host, const char *port, const t48_tls_opts *o, t48_tls_info *info, char *err, size_t errn);
-void t48_tls_close(int fd);
 
 /* An app's agent (level 12): the program a manifest names as "agent", which
  * the shell runs in the background while the owner lets it ("background"

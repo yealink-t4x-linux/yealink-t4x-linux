@@ -25,7 +25,14 @@ $(O)/tlsclient: tests/tlsclient.c $(LIBT48)/src/tls.c $(LIBT48)/include/t48.h
 	@mkdir -p $(O)
 	$(CC) $(CFLAGS) -I$(LIBT48)/include -o $@ tests/tlsclient.c $(LIBT48)/src/tls.c
 
-check: $(O)/t48-tls $(O)/tlsclient
+# libt48's HTTP and WebSocket clients, plain and through the helper: against the whole libt48, built here
+LIBT48_A = $(abspath $(O))/libt48/libt48.a
+$(LIBT48_A): $(wildcard $(LIBT48)/src/*.c $(LIBT48)/include/*.h)
+	$(MAKE) -C $(LIBT48) CC="$(CC)" O=$(abspath $(O))/libt48 $(LIBT48_A)
+$(O)/httptest: tests/httptest.c $(LIBT48_A)
+	$(CC) $(CFLAGS) -I$(LIBT48)/include -o $@ tests/httptest.c $(LIBT48_A) -lm
+
+check: $(O)/t48-tls $(O)/tlsclient $(O)/httptest
 	sh tests/test_tls.sh $(O)
 
 clean:

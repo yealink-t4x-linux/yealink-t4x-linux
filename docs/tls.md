@@ -32,6 +32,30 @@ t48_tls_close(fd);
 
 `t48_tls_ok()` says whether the phone has the helper. The helper is the app's child, runs as the app's user, and ends when the app closes the socket (`t48_tls_close()` also reaps it) or when the server closes.
 
+## HTTP
+
+For most apps the helper is out of sight: libt48's HTTP client uses it for `https://` addresses, and its WebSocket client for `wss://`.
+
+```c
+t48_http *h = t48_http_new(NULL, 10000, 0);       /* TLS options (NULL: the phone's CA list), timeout, the largest answer */
+t48_http_reply r;
+if (t48_http_get(h, "https://api.example.org/v1/thing", &r, err, sizeof err) == 200) use(r.body, r.len);
+t48_http_post(h, "https://api.example.org/v1/thing", "application/json", json, strlen(json), &r, err, sizeof err);
+t48_http_request(h, "PUT", url, "X-Extra: 1\r\n", body, len, &r, err, sizeof err);   /* any method, more headers */
+t48_http_free(h);
+```
+
+- HTTP/1.1, `http://` directly and `https://` through the helper. The connection is kept open between requests to the same server (`t48_http_close` drops it), and one the server has let go is opened again once.
+- A login in the address, `https://user:password@host/`, is sent as Basic or Digest (MD5, qop auth), whichever the server asks for, and kept for the next request.
+- The answer: its status, its body (`r.body`, NUL terminated, `r.len` bytes, good until the next request on the same `t48_http`) and its headers (`r.head`, `t48_http_header(h, "Location")`). A body by Content-Length, in chunks, or to the end of the connection; one bigger than the limit given (8 MB unless set) fails.
+- Redirects are not followed: a 3xx and its Location are the caller's.
+- `t48_http_tls_info(h)` says how the last `https://` connection went, its certificate's fingerprint among it, to pin next time.
+- One request at a time on each `t48_http`; a thread each for several at once (CCTV has one per camera).
+
+## WebSocket
+
+`t48_ws_open("wss://host/path", ...)` is as `ws://` was: the helper makes the connection, with the phone's CA list; `t48_ws_open_tls(url, &opts, ...)` takes the same options as `t48_tls_connect` (a pin for a server with its own certificate). After the upgrade nothing differs: `t48_ws_fd`, `t48_ws_read`, `t48_ws_send_text`, `t48_ws_close`.
+
 ## The command
 
 ```
@@ -54,4 +78,4 @@ One process per connection, which copies each byte once more between two sockets
 
 ## Building and tests
 
-`tls/`, plain make against mbedTLS 3.x: the image builds it with its own (`buildroot/package/t48-tls`), a PC with its own or with `tools/host-mbedtls.sh` (Ubuntu 24.04 has 2.28). The SDK carries a static PC build, and its simulator passes it to apps, so their tests can use it. `make -C tls check` runs it against Python TLS servers with certificates made for the test: a CA's, a self-signed one by pin and with no check, a wrong name, ALPN, TLS 1.3 only against a TLS 1.2 server, a client certificate, a megabyte there and back, nothing listening, no such host, and an app's side through libt48.
+`tls/`, plain make against mbedTLS 3.x: the image builds it with its own (`buildroot/package/t48-tls`), a PC with its own or with `tools/host-mbedtls.sh` (Ubuntu 24.04 has 2.28). The SDK carries a static PC build, and its simulator passes it to apps, so their tests can use it. `make -C tls check` runs it, and libt48's HTTP and WebSocket clients plain and through it (`tests/httptest.c` against `tests/httpserver.py`: GET, POST, chunks, keep-alive, to the end, a megabyte, a redirect, Basic and Digest, a wrong password, the size limit, a WebSocket echo, an untrusted certificate), against Python TLS servers with certificates made for the test: a CA's, a self-signed one by pin and with no check, a wrong name, ALPN, TLS 1.3 only against a TLS 1.2 server, a client certificate, a megabyte there and back, nothing listening, no such host, and an app's side through libt48.

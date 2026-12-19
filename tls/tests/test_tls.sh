@@ -80,5 +80,13 @@ check "libt48: pinned" 'grep -q "^back y$" "$T/app"'
 env -u T48_TLS "$O/tlsclient" localhost 18441 "$T/ca.pem" - "z" > "$T/app"
 check "libt48: no helper said" 'grep -q "^helper no" "$T/app" && grep -q "No TLS on this phone" "$T/app"'
 
+# libt48's HTTP and WebSocket clients: plain, and through the helper with a pinned certificate
+python3 "$(dirname "$0")/httpserver.py" 18450 "$T/self.pem" "$T/self.key" > /dev/null 2>&1 &
+PIDS="$PIDS $!"
+sleep 1
+T48_TLS="$PWD/$H" "$O/httptest" 18450 "$SELF_PIN" > "$T/http"
+check "libt48's HTTP and WebSocket clients ($(tail -1 "$T/http"))" 'tail -1 "$T/http" | grep -q " 0 failed"'
+grep FAIL "$T/http"
+
 echo "test_tls: $checks checks, $fails failed"
 [ "$fails" = 0 ]
