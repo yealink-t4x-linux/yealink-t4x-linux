@@ -1683,6 +1683,66 @@ class Paired(unittest.TestCase):
         self.assertEqual(form.count("<div"), form.count("</div>"))
         shutil.rmtree(d)
 
+    def test_74n_app_notifications(self):
+        """level 12: the shell's Notifications settings for an app, as on the phone, kept in agents and notify"""
+        b, p = self.b, self.p
+        d = os.path.join(p.installed, "watcher")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            f.write("""{"id": "watcher", "name": "Watcher", "version": "1.0.0", "api": 12, "exec": "watcher",
+                       "agent": {"exec": "watcher-agent"}, "permissions": ["background"],
+                       "settings": [{"key": "title", "label": "Title", "default": "W"}]}""")
+        open(os.path.join(d, "watcher"), "w").close()
+        open(os.path.join(d, "watcher-agent"), "w").close()
+        form = self.watcher_form()
+        # after its own settings, a heading and a grid of their own; off, All and off to start, as on the phone
+        self.assertIn("</div><h3>Notifications</h3><div class='fields'>", form)
+        self.assertIn("<input type='checkbox' name='n_agent' value='on'> <span>Run in the background", form)
+        self.assertIn("<option value='all' selected>All</option>", form)
+        self.assertIn("<input type='checkbox' name='n_interrupt' value='on'> <span>Interrupt other apps", form)
+        self.assertEqual(form.count("<div"), form.count("</div>"))
+        self.ok("/apps/settings", {"id": "watcher", "s_title": "W", "n_agent": "on", "n_notify": "alerts", "n_interrupt": "on"}, "/apps")
+        self.assertEqual(p.get("agents", "watcher"), "on")
+        self.assertEqual(p.get("notify", "watcher"), "alerts")
+        self.assertEqual(p.get("notify", "watcher.interrupt"), "on")
+        form = b.get("/apps").body
+        self.assertIn("name='n_agent' value='on' checked>", form)
+        self.assertIn("<option value='alerts' selected>Alerts</option>", form)
+        # unticked boxes turn them off; a level that is not one of the four is refused, the rest kept
+        self.ok("/apps/settings", {"id": "watcher", "s_title": "W", "n_notify": "quiet"}, "/apps")
+        self.assertEqual(p.get("agents", "watcher"), "off")
+        self.assertEqual(p.get("notify", "watcher"), "quiet")
+        self.assertEqual(p.get("notify", "watcher.interrupt"), "off")
+        self.bad("/apps/settings", {"id": "watcher", "s_title": "W", "n_notify": "loud"}, "/apps")
+        self.assertEqual(p.get("notify", "watcher"), "quiet")
+        # in the backup
+        self.assertIn("watcher=quiet", b.post("/backup/download", {}).body)
+        # without the background permission: no Run in the background, and the agents file left alone
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            f.write("""{"id": "watcher", "name": "Watcher", "version": "1.0.1", "api": 12, "exec": "watcher",
+                       "agent": {"exec": "watcher-agent"}}""")
+        form = self.watcher_form()
+        self.assertIn("name='id' value='watcher'><h3>Notifications</h3><div class='fields'>", form)
+        self.assertNotIn("n_agent", form)
+        self.assertEqual(form.count("<div"), form.count("</div>"))
+        self.ok("/apps/settings", {"id": "watcher", "n_notify": "all", "n_agent": "on"}, "/apps")
+        self.assertEqual(p.get("agents", "watcher"), "off")
+        # below level 12 with no agent: none of it
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            f.write("""{"id": "watcher", "name": "Watcher", "version": "1.0.2", "api": 11, "exec": "watcher"}""")
+        page = b.get("/apps").body
+        card = page[page.index("<h2>Watcher</h2>"):]
+        card = card[:card.index("<h2>", 5)] if "<h2>" in card[5:] else card
+        self.assertNotIn("n_notify", card)
+        self.assertNotIn("action='/apps/settings'", card)     # nothing to set: no settings form at all
+        shutil.rmtree(d)
+
+    def watcher_form(self):
+        """the Watcher app's settings form on the Apps page"""
+        page = self.b.get("/apps").body
+        form = page[page.index("action='/apps/settings'", page.index("<h2>Watcher</h2>")):]
+        return form[:form.index("</form>")]
+
     def test_75_modules(self):
         """modules (API level 9): listed under their app, installed only beside it, removed with it"""
         b, p = self.b, self.p
