@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# An app may have 32 settings (docs/app-protocol.md#the-manifest); a 33rd is ignored.
+# tests/many.json is the clock with 33.
+run mkdir -p simdata/installed && cp -r extra/many simdata/installed/
+wait 200
+# the launcher reads the apps again
+key ok
+expect launcher
+key x
+expect idle
+touch 700 420
+expect settings
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+expectstate settings.row App_settings
+key ok
+expectstate settings.page appsettings
+key down
+expectstate settings.row Many
+expectstate settings.value 32_settings
+key ok
+expectstate settings.page appconf
+# Setting 1 to Setting 32, and Reset
+expectstate settings.rows 33
+expectstate settings.row Setting_1
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+expectstate settings.row Setting_32
+expectstate settings.value v32
+key down
+expectstate settings.row Reset_to_defaults
+key x
+key x
+key x
+expect idle

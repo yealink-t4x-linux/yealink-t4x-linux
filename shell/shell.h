@@ -462,7 +462,7 @@ void leds_tick(long long now);
 
 #define MAX_APPS 64
 #define MAX_MODULES 64   /* installed modules of apps, all apps together (docs/app-protocol.md, Modules) */
-#define MAX_SETTINGS 16
+#define MAX_SETTINGS 32
 /* Files an app's manifest offers for the owner to put in its folder and take
  * out again, from the web setup page (docs/app-protocol.md, docs/web.md). */
 #define MANIFEST_FILES 4
