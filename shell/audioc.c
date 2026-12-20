@@ -50,6 +50,13 @@ static void send1(int type, int v) { unsigned char b = (unsigned char)v; send_ms
 void audioc_route(int route) { send1(T48AC_ROUTE, route); }
 void audioc_mute(int on) { send1(T48AC_MUTE, on); }
 void audioc_tone(int tone) { send1(T48AC_TONE, tone); }
+/* a notification's sound (T48AC_SOUND_*), once, on the loudspeaker; the service plays nothing over a call */
+void audioc_sound(int sound)
+{
+    static const char *const names[] = {"stop", "doorbell", "chime", "alert", "tick"};
+    logmsg("notify: sound %s%s", sound >= 0 && sound < T48AC_SOUND_COUNT ? names[sound] : "?", fd < 0 ? " (no audio service)" : "");
+    send1(T48AC_SOUND, sound);
+}
 /* The ringer, with the account's ringtone. A custom sound's file travels
  * as a descriptor beside the message; one that cannot be opened rings the
  * standard tone. */

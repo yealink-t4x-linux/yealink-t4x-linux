@@ -98,6 +98,7 @@ For the shell to adopt: [`audiod/include/t48_audio_ctl.h`](../audiod/include/t48
 | MIC | `u8`: 0 gone, 1 off, 2 on; then optional `u8 ring`, as for APP | [An app's microphone](#an-apps-microphone) |
 | APPROUTE | `u8 route`: 0 none or 2 speaker (the loudspeaker and base microphone, as before), 1 handset, 3 headset | [An app's route](#an-apps-route) |
 | LIFT | `u8 dB`: 0, 3, 6 or 9 | the [loudspeaker's limit](#the-loudspeakers-limit) lifted by that much, for a phone on a big enough supply; 0, as at start, is the limit as measured |
+| SOUND | `u8`: 0 stop, 1 doorbell, 2 chime, 3 alert, 4 tick | a [notification](app-protocol.md#notifications)'s sound, once, from the loudspeaker at the ringer volume (doorbell 1.8 s, chime 0.5 s, alert 0.8 s, tick 40 ms). Calls win: nothing while the phone rings, a tone plays or a route is set, and those stop one that is playing |
 
 The service sends STATE (route, mute, tone, ring, the ringtone, whether baresip's call stream is up, the volumes, what the hardware can do, where the app is and whether its sound is playing, whether an app's microphone is on and live, the app's route) in answer to HELLO and GET and whenever any of it changes, and ERROR for a message it refuses.
 

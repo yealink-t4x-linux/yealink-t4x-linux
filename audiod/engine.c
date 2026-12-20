@@ -78,6 +78,8 @@ void engine_set_route(struct engine *e, int route)
 	e->route = route;
 	if (!route)
 		e->mute = 0;
+	else
+		tone_stop(&e->sound);	/* a notification's sound is never put in an earpiece */
 	echo_free(&e->echo);
 	echo_init(&e->echo, route ? routes[route].echo : ECHO_NONE,
 		  route ? routes[route].coupling_q8 : 0);
@@ -112,12 +114,16 @@ void engine_set_tone(struct engine *e, int tone)
 	if (tone < 0 || tone >= T48AC_TONE_COUNT)
 		return;
 	e->tone = tone;
+	if (tone)
+		tone_stop(&e->sound);
 	update_alert(e);
 }
 
 void engine_set_ring(struct engine *e, int on)
 {
 	e->ring = !!on;
+	if (e->ring)
+		tone_stop(&e->sound);	/* calls win */
 	update_alert(e);
 }
 
@@ -201,6 +207,15 @@ int engine_appmic_frame(struct engine *e, const int16_t *mic_in, int16_t *out)
 	return !engine_appmic_held(e);
 }
 
+void engine_sound(struct engine *e, int sound)
+{
+	if (sound <= T48AC_SOUND_STOP || sound >= T48AC_SOUND_COUNT || e->ring || e->route || tone_active(&e->alert)) {
+		tone_stop(&e->sound);
+		return;
+	}
+	tone_start(&e->sound, tone_sounds[sound]);
+}
+
 void engine_key(struct engine *e, int key)
 {
 	tone_start(&e->key, tone_for_key(key));
@@ -223,6 +238,8 @@ void engine_tick(struct engine *e, const int16_t *mic_in, const int16_t *spk_in,
 	if (tone_render(&e->alert, tbuf, FRAME))
 		dsp_mix(spk_out, spk_out, tbuf, vol, FRAME);
 	if (tone_render(&e->key, tbuf, FRAME))
+		dsp_mix(spk_out, spk_out, tbuf, vol, FRAME);
+	if (tone_render(&e->sound, tbuf, FRAME) && !e->route)
 		dsp_mix(spk_out, spk_out, tbuf, vol, FRAME);
 	/* An app's sound, at its own volume: on the loudspeaker a full-scale
 	 * sample at 15 is on the limit; in an earpiece it is as loud as a

@@ -13,7 +13,7 @@ CFLAGS ?= -O2
 AUDIOD_INCLUDE ?= ../audiod/include
 CFLAGS += -std=gnu99 -Wall -Wextra -Wno-format-truncation -D_GNU_SOURCE -ffunction-sections -fdata-sections -I../libt48/include -I$(AUDIOD_INCLUDE)
 LIB ?= ../libt48/$(O)/libt48.a
-SRC = main.c ui.c fit.c app.c manifest.c phone.c contacts.c sipc.c audioc.c leds.c backlight.c be_fb.c be_sim.c config.c settings.c pkg.c watch.c keytest.c dialplan.c certs.c webcert.c names.c ports.c e2ekeys.c appsip.c appmc.c
+SRC = main.c ui.c fit.c app.c notify.c agents.c manifest.c phone.c contacts.c sipc.c audioc.c leds.c backlight.c be_fb.c be_sim.c config.c settings.c pkg.c watch.c keytest.c dialplan.c certs.c webcert.c names.c ports.c e2ekeys.c appsip.c appmc.c
 # The emulator's screen (be_web.c, t48-sim --emu, docs/emu-protocol.md): on for a PC, never for the
 # phone (an ARM compiler, or EMU= as Buildroot passes)
 EMU ?= $(if $(filter arm-% armv%,$(shell $(CC) -dumpmachine 2>/dev/null)),,1)
@@ -73,7 +73,7 @@ $(O)/apps: $(LIB) tests/crasher.c tests/crasher.json
 # takes over the phone keys, and the same without the permission; for tests/serial/, the serial ports app and the
 # same without the permission; for tests/sound/volume.script an app that holds its own volume; for tests/sip/06-app-accounts.script
 # an app with SIP accounts of its own, and the same without the permission; for tests/27-app-settings-groups.script the clock with settings in groups
-$(O)/extra: $(LIB) tests/grouped.json tests/many.json tests/level2.c tests/level2.json tests/sneaky.c tests/sneaky.json tests/phonekeys.c tests/phonekeys.json tests/modhost.c tests/modhost.json tests/ownvolume.c tests/ownvolume.json tests/sipapp.c tests/sipapp.json $(wildcard ../libt48/examples/fliptest/* ../libt48/examples/tones/* ../libt48/examples/lamps/* ../libt48/examples/mic/* ../libt48/examples/ports/*)
+$(O)/extra: $(LIB) tests/grouped.json tests/many.json tests/level2.c tests/level2.json tests/sneaky.c tests/sneaky.json tests/phonekeys.c tests/phonekeys.json tests/modhost.c tests/modhost.json tests/ownvolume.c tests/ownvolume.json tests/sipapp.c tests/sipapp.json tests/notifier.c tests/notifier.json $(wildcard ../libt48/examples/fliptest/* ../libt48/examples/tones/* ../libt48/examples/lamps/* ../libt48/examples/mic/* ../libt48/examples/ports/*)
 	rm -rf $@ && mkdir -p $@/level2
 	cp -r ../libt48/$(O)/examples/fliptest $@/fliptest
 	cp -r ../libt48/$(O)/examples/tones $@/tones
@@ -109,6 +109,10 @@ $(O)/extra: $(LIB) tests/grouped.json tests/many.json tests/level2.c tests/level
 	sed -i -e 's/"id": "sipapp"/"id": "nosipapp"/' -e 's/"name": "SIP accounts"/"name": "No SIP accounts"/' -e 's/\["sip", "multicast"\]/[]/' $@/nosipapp/manifest.json
 	cp -r ../libt48/$(O)/examples/clock $@/grouped
 	cp tests/grouped.json $@/grouped/manifest.json
+	mkdir -p $@/notifier
+	$(CC) $(CFLAGS) -Wl,--gc-sections -o $@/notifier/notifier tests/notifier.c $(LIB)
+	cp $@/notifier/notifier $@/notifier/notifier-agent
+	cp tests/notifier.json $@/notifier/manifest.json
 	cp -r ../libt48/$(O)/examples/clock $@/many
 	cp tests/many.json $@/many/manifest.json
 	cp -r $@/phonekeys $@/nophonekeys

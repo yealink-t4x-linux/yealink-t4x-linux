@@ -195,8 +195,11 @@ static void update_lamps(void)
     leds_set(LAMP_MUTE, P.muted || P.app_talk ? LAMP_ON : LAMP_OFF);   /* lit too while an app talks to a group */
     /* the lamp at the top right, as Yealink has it: fast for a call ringing, slow for voicemail, on for missed calls */
     leds_set(LAMP_MESSAGE, P.st == PH_INCOMING || P.o_st == O_WAITING ? LAMP_BLINK :
-                           phone_messages() ? LAMP_SLOW : P.missed ? LAMP_ON : LAMP_OFF);
+                           phone_messages() || notify_unseen() ? LAMP_SLOW : P.missed ? LAMP_ON : LAMP_OFF);
 }
+
+/* a notification came or was seen (notify.c): the message lamp follows */
+void phone_lamps(void) { update_lamps(); }
 
 static void set_state(enum ph st)
 {
@@ -1534,6 +1537,14 @@ static void next_account(int step)
 
 /* the Message key: call the voicemail number of the account that has messages, or of the usual one */
 static void message_key(void)
+{
+    /* with notifications listed, the Message key shows them (from there, Voicemail calls it) */
+    if (P.st == PH_IDLE && notify_count()) { shell_show_notes(1); return; }
+    phone_voicemail();
+}
+
+/* call the voicemail number of the account that has messages, or the default one */
+void phone_voicemail(void)
 {
     int a = def_acct;
     if (P.st != PH_IDLE && P.st != PH_DIAL && P.st != PH_ENDED) return;

@@ -1545,6 +1545,12 @@ static const struct manifest *installed(const char *id)
     return NULL;
 }
 
+/* level 12: an app that may notify, or has an agent, has the shell's Notifications settings too, as on
+ * the phone (shell/settings.c); they are kept in the shell's own files, "agents" and "notify", not the app's */
+static const char *const notify_levels[4][2] = {{"all", "All"}, {"alerts", "Alerts"}, {"quiet", "Quiet"}, {"off", "Off"}};
+static int app_notifies(const struct manifest *m) { return m->api >= 12 || m->agent[0]; }
+static int app_may_agent(const struct manifest *m) { return m->agent[0] && manifest_may(m, "background"); }
+
 static void app_settings_form(struct req *r, const struct manifest *m)
 {
     char file[80], name[64];
@@ -1575,7 +1581,26 @@ static void app_settings_form(struct req *r, const struct manifest *m)
         if (hint[0]) H("<small>%s</small>", hint);
         H("%r</label>", !strcmp(type, "bool") ? "</span>" : "");
     }
-    H("%r<div class='actions'><button class='primary' type='submit'>Save</button> ", m->nsettings ? "</div>" : "");
+    int open = m->nsettings > 0;
+    if (app_notifies(m)) {
+        /* level 12: what the shell lets the app do, as on the phone's App settings (docs/settings.md) */
+        char ikey[96];
+        const char *level = val("notify", m->id, "all");
+        snprintf(ikey, sizeof ikey, "%s.interrupt", m->id);
+        if (open) H("</div>");
+        H("<h3>Notifications</h3><div class='fields'>");
+        open = 1;
+        if (app_may_agent(m))
+            H("<label class='check'><input type='checkbox' name='n_agent' value='on'%r> <span>Run in the background<small>Watches while closed</small></span></label>",
+              !strcmp(val("agents", m->id, "off"), "on") ? " checked" : "");
+        H("<label class='field'><span>Notifications</span><select name='n_notify'>");
+        for (int i = 0; i < 4; i++)
+            H("<option value='%s'%r>%s</option>", notify_levels[i][0], !strcmp(level, notify_levels[i][0]) ? " selected" : "", notify_levels[i][1]);
+        H("</select><small>How much they may do</small></label>");
+        H("<label class='check'><input type='checkbox' name='n_interrupt' value='on'%r> <span>Interrupt other apps<small>Urgent ones only</small></span></label>",
+          !strcmp(val("notify", ikey, "off"), "on") ? " checked" : "");
+    }
+    H("%r<div class='actions'><button class='primary' type='submit'>Save</button> ", open ? "</div>" : "");
     H("<button type='submit' name='defaults' value='yes' formnovalidate>Reset to defaults</button></div></form></details>");
 }
 
@@ -1751,7 +1776,7 @@ static int app_card(struct req *r, char **f, char **parent)
         }
     }
     H("</div>");
-    if (m && m->nsettings) app_settings_form(r, m);
+    if (m && (m->nsettings || app_notifies(m))) app_settings_form(r, m);   /* the Notifications settings, even with none of its own */
     if (m && m->nfiles) app_files_form(r, m);
     H("</div>");
     return updates;
@@ -1939,6 +1964,17 @@ static void post_app_settings(struct req *r)
         }
         if (!line(r, name, v, sizeof v)) { bad = 1; continue; }
         bad |= cfg_set(file, key, v) < 0;
+    }
+    if (app_notifies(m)) {
+        char ikey[96];
+        const char *level = form(r, "n_notify");
+        int known = 0;
+        for (int i = 0; i < 4; i++) known |= !strcmp(level, notify_levels[i][0]);
+        if (app_may_agent(m)) bad |= cfg_set("agents", m->id, !strcmp(form(r, "n_agent"), "on") ? "on" : "off") < 0;
+        if (known) bad |= cfg_set("notify", m->id, level) < 0;
+        else bad = 1;
+        snprintf(ikey, sizeof ikey, "%s.interrupt", m->id);
+        bad |= cfg_set("notify", ikey, !strcmp(form(r, "n_interrupt"), "on") ? "on" : "off") < 0;
     }
     if (bad) flash(r, 1, "Some %s settings not saved: too long, or invalid characters.", m->name);
     else flash(r, 0, "%s settings saved.", m->name);
@@ -2713,7 +2749,8 @@ static void post_web_off(struct req *r)
 
 #define BACKUP_FIRST "# T48S settings backup, format 1"
 static const char *const backup_files[] = {"sip", "sip2", "sip3", "sip4", "sip5", "sip6", "sip7", "sip8", "sip9", "sip10", "sip11", "sip12",
-                                           "sip13", "sip14", "sip15", "sip16", "phone", "network", "system", "audio", "screen", "feed"};
+                                           "sip13", "sip14", "sip15", "sip16", "phone", "network", "system", "audio", "screen", "feed",
+                                           "agents", "notify"};
 #define NBACKUP ((int)(sizeof backup_files / sizeof backup_files[0]))
 
 /* is this key of this file a password: by its name, or because the app's manifest says so */

@@ -56,6 +56,8 @@ struct tone_gen {
 extern const struct tone_def tone_dial, tone_ringback, tone_busy, tone_error,
 	tone_waiting, tone_ring, tone_click;
 
+/* Notifications' sounds, by t48ac_sound (0, STOP, is NULL) */
+extern const struct tone_def *const tone_sounds[];
 /* The built-in ringtones, by t48ac_ringtone (tone_ring is the first) */
 extern const struct tone_def *const tone_ringtones[];
 extern const int tone_nringtones;

@@ -1561,9 +1561,11 @@ static void build_appsettings(void)
     int n = 0;
     snprintf(title, sizeof title, "App settings");
     for (int i = 0; i < napps; i++) {
-        if (!apps[i].nsettings) continue;
+        /* level 12: an app that may notify, or has an agent, has those to set too */
+        if (!apps[i].nsettings && apps[i].api < 12 && !apps[i].agent[0]) continue;
         char v[40];
-        snprintf(v, sizeof v, "%d setting%s", apps[i].nsettings, apps[i].nsettings == 1 ? "" : "s");
+        if (apps[i].nsettings) snprintf(v, sizeof v, "%d setting%s", apps[i].nsettings, apps[i].nsettings == 1 ? "" : "s");
+        else snprintf(v, sizeof v, "Notifications");
         snprintf(add_menu(apps[i].name, P_APPCONF, v)->arg, sizeof rows[0].arg, "%s", apps[i].id);
         n++;
     }
@@ -1594,6 +1596,20 @@ static void build_appconf(const char *id)
         }
         snprintf(r->sub, sizeof r->sub, "%s", m->setting_hint[i]);
         if (group[0]) snprintf(r->arg, sizeof r->arg, "%s", group);   /* named on the keyboard: "Camera 1: Name" */
+    }
+    /* level 12: what the shell lets it do, kept by the shell (the "agents" and "notify" files), not the app */
+    if (m->api >= 12 || m->agent[0]) {
+        char ikey[96];
+        add(R_HEAD, "Notifications");
+        if (m->agent[0] && manifest_may(m, "background"))
+            snprintf(add_stored(R_TOGGLE, "Run in the background", "agents", m->id, "off", 0)->sub, sizeof rows[0].sub,
+                     "Watches while closed");
+        struct row *r = add_stored(R_CHOICE, "Notifications", "notify", m->id, "all", 0);
+        r->choices = "all|alerts|quiet|off";
+        snprintf(r->sub, sizeof r->sub, "How much they may do");
+        snprintf(ikey, sizeof ikey, "%s.interrupt", m->id);
+        snprintf(add_stored(R_TOGGLE, "Interrupt other apps", "notify", ikey, "off", 0)->sub, sizeof rows[0].sub,
+                 "Urgent ones only");
     }
     snprintf(add_action("Reset to defaults", A_APP_DEFAULTS, m->id)->def, sizeof rows[0].def, "%s", m->id);
 }

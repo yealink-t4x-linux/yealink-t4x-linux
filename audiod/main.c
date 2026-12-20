@@ -360,9 +360,10 @@ static void ctl_read(int i)
 			[T48AC_HELLO] = 2, [T48AC_ROUTE] = 1, [T48AC_VOLUME] = 2, [T48AC_MUTE] = 1,
 			[T48AC_TONE] = 1, [T48AC_RING] = 1, [T48AC_KEY] = 1, [T48AC_GET] = 0,
 			[T48AC_APP] = 1, [T48AC_MIC] = 1, [T48AC_APPROUTE] = 1, [T48AC_LIFT] = 1,
+			[T48AC_SOUND] = 1,
 		};
 
-		if (type < T48AC_HELLO || type > T48AC_LIFT)
+		if (type < T48AC_HELLO || type > T48AC_SOUND)
 			continue;	/* unknown: skipped, as the protocol says */
 		if (len < need[type]) {
 			ctl_error(i, type, T48AC_ERR_LENGTH);
@@ -418,6 +419,13 @@ static void ctl_read(int i)
 			if (p[0])
 				engine_set_ringtone(&eng, len >= 2 ? p[1] : T48AC_RINGTONE_STANDARD);
 			engine_set_ring(&eng, p[0]);
+			break;
+		case T48AC_SOUND:
+			if (p[0] >= T48AC_SOUND_COUNT) {
+				ctl_error(i, type, T48AC_ERR_VALUE);
+				break;
+			}
+			engine_sound(&eng, p[0]);
 			break;
 		case T48AC_KEY:
 			engine_key(&eng, p[0]);

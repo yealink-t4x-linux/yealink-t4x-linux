@@ -40,7 +40,7 @@ Open that address in a browser. A browser the phone has not seen gets one page o
 | Sound and screen | ringer, handset, speaker and headset levels; the loudspeaker's limit, Standard or lifted 3 to 9 dB for a phone on a 5 V supply of 1.5 A or more, with a warning ([audiod.md](audiod.md#the-loudspeakers-limit)); brightness, and when the screen dims and goes off; the theme, which the page wears too ([design](design/README.md)) |
 | Contacts | add, change, delete; import a CSV or vCard file (added to the list, or replacing it); download as CSV or vCard |
 | Calls | the call history, and Clear |
-| Apps | what is installed and what the feeds offer, grouped by category as on the phone, each module straight after its app ([apps.md](apps.md#modules)), each app with its feed: install, update, remove; Update all when there is more than one update, as on the phone; each app's own settings, under the headings its manifest gives, with its hints under the fields; each app's [files](#an-apps-files), uploaded and downloaded; the feeds, added and removed ([apps.md](apps.md#feeds)); an app from a file or an address, while the phone allows it ([below](#apps-from-a-file-or-an-address)). Everything from a feed or a package is shown as text |
+| Apps | what is installed and what the feeds offer, grouped by category as on the phone, each module straight after its app ([apps.md](apps.md#modules)), each app with its feed: install, update, remove; Update all when there is more than one update, as on the phone; each app's own settings, under the headings its manifest gives, with its hints under the fields; for an app of level 12, its Notifications settings as on the phone (Run in the background, when it has an agent and may run one; Notifications; Interrupt other apps), kept in the shell's `agents` and `notify` files ([app-protocol.md](app-protocol.md#notifications)); each app's [files](#an-apps-files), uploaded and downloaded; the feeds, added and removed ([apps.md](apps.md#feeds)); an app from a file or an address, while the phone allows it ([below](#apps-from-a-file-or-an-address)). Everything from a feed or a package is shown as text |
 | Access | SSH on and off, the host key's fingerprint, the keys that can log in: **paste a public key** to add one, remove one, forget all. [HTTPS](#https): the certificate, the ACME directory, upload, Remove. The browsers paired with the page; turn the page off |
 | Backup | download the settings as one text file; put a saved file back |
 | Update | the version and slot that are running, the channel, the newest release on it and when it was checked; check, install, restart, and the kernel when the channel's differs; the daily check, on or off |
@@ -100,7 +100,7 @@ Alice Example|1002
 [end]
 ```
 
-- In it: the phone accounts, `phone`, `network`, `system`, `audio`, `screen`, `feed`, apps' settings, the contacts.
+- In it: the phone accounts, `phone`, `network`, `system`, `audio`, `screen`, `feed`, `agents` and `notify` (what each app may do in the background and with its notifications), apps' settings, the contacts.
 - Not in it: whether SSH and the web page are on, SSH keys, the host key, the call history, the apps themselves. A restore can never turn SSH on.
 - **Passwords are left out unless the box is ticked.** With them, the file says `# SENSITIVE` at the top and its name ends `-SENSITIVE-with-passwords`.
 - Restoring a file without passwords keeps the passwords the phone has now.

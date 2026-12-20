@@ -277,6 +277,16 @@ void app_call_notify(int ringing, const char *number, const char *name)
     send_msg(T48_MSG_CALL, &c, sizeof c);
 }
 
+/* One of its notifications was opened: an app below level 12 is simply opened */
+void app_opened(const char *action)
+{
+    struct t48_msg_opened o;
+    if (app.state == APP_NONE || (app.api && app.api < 12)) return;
+    memset(&o, 0, sizeof o);
+    snprintf(o.action, sizeof o.action, "%s", action ? action : "");
+    send_msg(T48_MSG_OPENED, &o, sizeof o);
+}
+
 /* A handset already lifted when the app has the keys again is a press */
 static void hook_tell(void)
 {
@@ -932,6 +942,14 @@ void app_readable(void)
             } else if (h.type == T48_MSG_MCAST_TALK && h.len >= sizeof(struct t48_msg_mcast_talk)) {
                 appmc_talk(p[0]);
             }
+        } else if (h.type == T48_MSG_NOTIFY && h.len >= sizeof(struct t48_msg_notify) && app.api >= 12) {
+            struct t48_msg_notify m;
+            memcpy(&m, p, sizeof m);
+            notify_post(app.id, &m);
+        } else if (h.type == T48_MSG_NOTIFY_CANCEL && h.len >= sizeof(struct t48_msg_notify_cancel) && app.api >= 12) {
+            struct t48_msg_notify_cancel c;
+            memcpy(&c, p, sizeof c);
+            notify_cancel(app.id, c.id);
         } else if (h.type == T48_MSG_PAUSED) {
             if (app.state == APP_PAUSING) freeze();
         }
