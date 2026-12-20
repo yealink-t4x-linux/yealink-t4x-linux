@@ -74,6 +74,11 @@ jobs:
           sh tools/host-openssl.sh
           make -C webconfig check OPENSSL=$HOME/.cache/t48-openssl-4.1.0
 
+      - name: TLS helper tests (against Python TLS servers; mbedTLS 3.6 built here, as Ubuntu has 2.28)
+        run: |
+          sh tools/host-mbedtls.sh
+          make -C tls check MBEDTLS=$HOME/.cache/t48-mbedtls-3.6.6
+
       - name: Updater tests (check, install and kernel from a channel, release signatures, on files)
         run: sh tools/test-update.sh
 

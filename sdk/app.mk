@@ -26,7 +26,7 @@ T48_FLAGS := -std=gnu99 -Wall -Wextra -Wno-format-truncation -D_GNU_SOURCE -ffun
 FILES := manifest.json $(wildcard icon.ppm) $(EXTRA)
 DEPS := $(SRC) $(wildcard *.h) $(FILES) Makefile
 HOST_LIB := $(abspath $(O))/host-libt48/libt48.a
-SIM := $(T48_SDK)/bin/t48-sim --apps $(O)/host --data $(O)/sim --config $(O)/sim --state $(O)/sim
+SIM := $(T48_SDK)/bin/t48-sim --apps $(O)/host --data $(O)/sim --config $(O)/sim --state $(O)/sim $(if $(wildcard $(T48_SDK)/bin/t48-tls),--tls $(T48_SDK)/bin/t48-tls)
 
 all: $(O)/arm/$(APP)/$(APP) $(O)/host/$(APP)/$(APP)
 

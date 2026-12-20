@@ -612,6 +612,8 @@ int app_launch(const struct manifest *m)
         if (sn >= 0) setenv(T48_ENV_SOUND, "7", 1);
         if (mc >= 0) setenv(T48_ENV_MIC, "8", 1);
         setenv(T48_ENV_APP_ID, m->id, 1);
+        if (opt.tls && access(opt.tls, X_OK) == 0) setenv(T48_ENV_TLS, opt.tls, 1);
+        else unsetenv(T48_ENV_TLS);
         setenv(T48_ENV_APP_DATA, data, 1);
         if (modules[0]) setenv(T48_ENV_MODULES, modules, 1);
         else unsetenv(T48_ENV_MODULES);

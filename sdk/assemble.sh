@@ -4,6 +4,7 @@
 #   sdk/assemble.sh BUILDROOT_SDK.tar.gz OUT.tar.gz
 # Adds to the cross compiler, musl, libt48 and mbedTLS that Buildroot gives:
 #   bin/t48-sim            the PC simulator (x86-64 Linux, static)
+#   bin/t48-tls            the TLS helper, for apps' tests in the simulator (static, with mbedTLS 3.6 built here)
 #   bin/t48-pack           makes .t48app packages and feed indexes
 #   share/t48/app.mk       build rules for an app's Makefile
 #   share/t48/libt48/      libt48's source, for building apps for the simulator
@@ -29,6 +30,13 @@ install -m 0755 "$REPO/shell/build-sdk/t48-shell" "$S/bin/t48-sim"
 strip "$S/bin/t48-sim"
 rm -rf "$REPO/shell/build-sdk" "$REPO/libt48/build-sdk"
 install -m 0755 "$REPO/sdk/t48-pack" "$S/bin/t48-pack"
+# the TLS helper, as the phone has it, so apps' tests can use t48_tls_connect (docs/tls.md)
+M=$(sh "$REPO/tools/host-mbedtls.sh")
+rm -rf "$REPO/tls/build-sdk"
+make -C "$REPO/tls" O=build-sdk CC="cc -static" MBEDTLS="$M" build-sdk/t48-tls >/dev/null
+install -m 0755 "$REPO/tls/build-sdk/t48-tls" "$S/bin/t48-tls"
+strip "$S/bin/t48-tls"
+rm -rf "$REPO/tls/build-sdk"
 
 T="$S/share/t48"
 mkdir -p "$T/libt48"

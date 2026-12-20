@@ -51,6 +51,7 @@
 #define T48_ENV_FLIP "T48_FLIP_FD"       /* level 3: number of the flip buffers' descriptor (struct t48_msg_flipinfo) */
 #define T48_ENV_SOUND "T48_SOUND_FD"     /* level 4: number of the sound ring's descriptor (struct t48_sound_ring);
                                           * only for an app whose manifest has the "audio-out" permission */
+#define T48_ENV_TLS "T48_TLS"           /* level 12: the path of the firmware's TLS helper, t48-tls (docs/tls.md); unset if there is none */
 #define T48_ENV_AGENT "T48_AGENT"       /* level 12: "1" in an app's agent, which has no screen and no buffer */
 #define T48_ENV_MIC "T48_MIC_FD"         /* level 7: number of the microphone ring's descriptor (struct t48_mic_ring);
                                           * only for an app whose manifest has the "audio-in" permission */

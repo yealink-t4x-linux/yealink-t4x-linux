@@ -17,6 +17,7 @@ The shell starts the app's program from inside the app's folder, as an unprivile
 | `T48_SOUND_FD` | level 4, with the `audio-out` permission: number of an open file holding the sound ring (7 today). See [Sound](#sound) |
 | `T48_MIC_FD` | level 7, with the `audio-in` permission: number of an open file holding the microphone ring (8 today). See [Microphone](#microphone) |
 | `T48_MODULES` | level 9: the folders of the app's installed [modules](#modules), in order of id, with colons between. Not set when it has none |
+| `T48_TLS` | level 12: the path of the firmware's TLS helper, which makes TLS connections for the app so that it need not carry TLS itself ([tls.md](tls.md); libt48: `t48_tls_connect()`). Not set where there is none |
 | `T48_AGENT` | level 12: `1` in the app's [agent](#agents), which is given no screen buffer and none of the descriptors after the socket. Not set in the app |
 
 The app has no access to the framebuffer, the input devices or the sound hardware and does not need any.

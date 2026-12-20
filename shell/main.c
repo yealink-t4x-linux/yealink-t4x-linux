@@ -43,6 +43,7 @@ struct options opt = {
     .web = "/run/t48-web",
     .https = "/data/https",
     .app_accounts = "/run/t48-app-accounts",
+    .tls = "/usr/bin/t48-tls",
 };
 
 enum screen { SCR_IDLE, SCR_LAUNCHER, SCR_APP, SCR_CALL, SCR_MESSAGE, SCR_HISTORY, SCR_SETTINGS, SCR_CONTACTS, SCR_KEYS, SCR_NOTES };
@@ -1217,6 +1218,7 @@ static void usage(void)
         "  --web DIR        where the web setup page leaves its status file (%s)\n"
         "  --https DIR      the web setup page's certificate (%s)\n"
         "  --app ID         start this app straight away\n"
+        "  --tls PROGRAM    the TLS helper apps are told of (/usr/bin/t48-tls; none in the simulator unless given; in the emulator, its bin/t48-tls)\n"
         "simulator only:\n"
         "  --script FILE    input script, - for standard input (see docs/shell.md)\n"
         "  --shot FILE      write one picture (.png or .ppm) of the first screen and stop\n"
@@ -1247,7 +1249,7 @@ int main(int argc, char **argv)
     }
 
     for (int i = 1; i < argc; i++) sim |= !strcmp(argv[i], "--sim");
-    if (sim) opt.sip = opt.audio = opt.apply = opt.update = opt.notice = opt.web = opt.app_accounts = NULL;   /* a PC's own services stay out of it unless asked */
+    if (sim) opt.sip = opt.audio = opt.apply = opt.update = opt.notice = opt.web = opt.app_accounts = opt.tls = NULL;   /* a PC's own services stay out of it unless asked */
     /* the same file t48-sip looks for (docs/sip.md#an-apps-accounts) */
     if (getenv("T48_SIP_APPS")) opt.app_accounts = getenv("T48_SIP_APPS");
     for (int i = 1; i < argc; i++) {
@@ -1274,6 +1276,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--screen")) dst = &opt.screen;
         else if (!strcmp(argv[i], "--model")) dst = &opt.model;
         else if (!strcmp(argv[i], "--emu")) dst = &opt.emu;
+        else if (!strcmp(argv[i], "--tls")) dst = &opt.tls;
         if (!dst || i + 1 >= argc) { usage(); return 2; }
         *dst = argv[++i];
     }
@@ -1297,6 +1300,22 @@ int main(int argc, char **argv)
         if (!https_set) opt.https = sim_https;
         if (!apps_set) opt.apps = "apps";
     }
+    /* apps are started from their own folders: the helper's path must not depend on ours */
+    static char tls_full[4096];
+    if (opt.tls && opt.tls[0] != '/' && realpath(opt.tls, tls_full)) opt.tls = tls_full;
+#ifdef T48_EMU
+    /* emulator level 2: an image's TLS helper is beside the shell (bin/t48-tls), and apps are told
+     * of it as on the phone, without the emulator passing anything (docs/emu-protocol.md) */
+    if (opt.emu && sim && !opt.tls) {
+        ssize_t n = readlink("/proc/self/exe", tls_full, sizeof tls_full - 16);
+        if (n > 0) tls_full[n] = 0;
+        char *slash = n > 0 ? strrchr(tls_full, '/') : NULL;
+        if (slash) {
+            strcpy(slash + 1, "t48-tls");
+            if (access(tls_full, X_OK) == 0) opt.tls = tls_full;
+        }
+    }
+#endif
     be = sim ? &be_sim : &be_fb;
     if (opt.emu && sim && !opt.script && !opt.shot) {
 #ifdef T48_EMU
@@ -1327,6 +1346,7 @@ int main(int argc, char **argv)
     if (be->init() < 0) return 1;
     backlight_init();
     logmsg("t48-shell on the %s, API level %d", be->name, T48_API_LEVEL);
+    if (opt.tls) logmsg("apps' TLS helper: %s", opt.tls);
     manifests_scan(opt.apps);
     agents_sync();
     redraw();
