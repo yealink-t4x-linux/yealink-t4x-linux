@@ -1759,10 +1759,22 @@ class Paired(unittest.TestCase):
         text = self.bad("/apps/install", {"id": "modhost.extra"}, "/apps")
         self.assertIn("Extra is a module of Module host: install Module host first", text)
         self.assertFalse(os.path.exists(os.path.join(p.installed, "modhost.extra")))
-        # the app, then a module: no settings of its own, and its app's Remove says the modules go too
+        # the app, then a module, and its app's Remove says the modules go too
         self.ok("/apps/install", {"id": "modhost"}, "/apps")
         self.ok("/apps/install", {"id": "modhost.extra"}, "/apps")
         page = b.get("/apps").body
+        # level 13: a module's own settings, on its card, kept as an app's are; no Notifications, its app's alone
+        card = page[page.index("<h2>Extra</h2>"):]
+        card = card[:card.index("<div class='card app'>")] if "<div class='card app'>" in card else card
+        self.assertIn("name='id' value='modhost.extra'>", card)
+        self.assertIn("<span>Server</span><input name='s_server' value='a.example'", card)
+        self.assertNotIn("Notifications", card)
+        self.ok("/apps/settings", {"id": "modhost.extra", "s_server": "b.example", "s_pin": "1234"}, "/apps")
+        self.assertEqual(p.get("apps/modhost.extra", "server"), "b.example")
+        self.assertEqual(p.get("apps/modhost.extra", "pin"), "1234")
+        backup = b.post("/backup/download", {}).body
+        self.assertIn("server=b.example", backup)
+        self.assertNotIn("pin=1234", backup)                          # a module's password, kept out as an app's is
         self.assertIn("value='modhost.extra'><button type='submit' class='bad' data-ask='Remove Extra? It can no longer be used.'>", page)
         self.assertIn("data-ask='Remove Module host? Deletes its data, settings and modules.'", page)
         self.assertIn("value='modhost.more'><button class='primary' type='submit'>Install</button>", page)

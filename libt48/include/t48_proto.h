@@ -38,7 +38,7 @@
  * 12 added notifications (NOTIFY, NOTIFY_CANCEL, OPENED), and agents: a second
  * program of an app's, declared in its manifest, that runs in the background
  * with the "background" permission (HELLO's T48_HELLO_AGENT). */
-#define T48_API_LEVEL 12
+#define T48_API_LEVEL 13
 #define T48_API_MODULES 9   /* the level a module needs ("module_of" in its manifest): older shells refuse it */
 
 /* The shell starts the app with these in its environment. */

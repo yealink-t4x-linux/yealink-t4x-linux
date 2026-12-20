@@ -1,6 +1,6 @@
 # The app protocol
 
-API level 12. This is the contract between the shell (`t48-shell`) and an app. `libt48` wraps it for C programs, but an app in any language can speak it directly. The C definitions are in [`libt48/include/t48_proto.h`](../libt48/include/t48_proto.h). The design reasons are in [architecture.md](architecture.md#screen-and-input).
+API level 13. This is the contract between the shell (`t48-shell`) and an app. `libt48` wraps it for C programs, but an app in any language can speak it directly. The C definitions are in [`libt48/include/t48_proto.h`](../libt48/include/t48_proto.h). The design reasons are in [architecture.md](architecture.md#screen-and-input).
 
 ## What an app is given
 
@@ -50,7 +50,7 @@ Shell to app:
 | Type | Name | Payload |
 |---|---|---|
 | 1 | HELLO | `u16 api, u16 width, u16 height, u16 format (0 = XRGB8888), u32 stride, u32 size`, and from level 6 `u32 flags` (1: touch, 2: soft keys, 4 from level 7: this app has the [phone keys](#phone-keys)). Always first. An app takes as much of it as came: 16 bytes before level 6, 20 since. |
-| 2 | SETTING | `key=value` text, no terminator. One per setting in the manifest, before START. |
+| 2 | SETTING | `key=value` text, no terminator. One per setting in the manifest, before START. Level 13: then one per setting of each of its [modules](#modules), as `<module id>:<key>=<value>`. |
 | 3 | START | none. Map the buffer, answer READY, draw. |
 | 4 | KEY | `u16 code, u8 state (1 pressed, 0 released), u8 0`. To a level 3 app: `u16 code, u8 state, u8 0 x 5, u64 time` |
 | 5 | TOUCH | `u8 state (0 up, 1 down, 2 move), u8 0, i16 x, i16 y` in screen pixels. To a level 3 app: the same, then `u16 0, u64 time` |
@@ -397,7 +397,8 @@ Only one app runs at a time. Opening another closes the first. Apps' [agents](#a
 
 Level 9. A module is a package that extends one app: support for another radio or mode in a radio app, say. It is installed, updated and removed from the app manager as an app is ([apps.md](apps.md#modules)), but the shell never starts it and the launcher never shows it. The app runs it.
 
-- **Its manifest** names the app with `"module_of"` and asks for `"api": 9` or more, so firmware without modules refuses it rather than listing it as an app. `id`, `exec` and `api` are needed as for an app; `icon`, `screen`, `settings` and `files` are not used.
+- **Its manifest** names the app with `"module_of"` and asks for `"api": 9` or more, so firmware without modules refuses it rather than listing it as an app. `id`, `exec` and `api` are needed as for an app; `icon`, `screen` and `files` are not used.
+- **Its settings** (level 13): a module's manifest may have `settings`, as an app's does. The owner sets them in Settings, App settings, listed after the apps, and on the web setup page's Apps page, on the module's card; they are kept in `/data/config/apps/<module id>.conf`. A module cannot read that file (the owner's settings are root's), so the shell hands them to the app: after the app's own SETTING messages come its modules', as `<module id>:<key>=<value>`. The app passes them on as it starts the module; how is the app's business. A change made while the app is open closes it, as a change to its own settings does, so it starts again with them.
 - **The app is told where its modules are** in `T48_MODULES`: each module's folder, in order of id, with colons between. Each folder holds the module's `manifest.json` and its program, owned by root, readable and runnable by every app; the app reads whatever it needs from the manifest, such as its own keys for what a module does.
 - **The app runs a module's program itself,** as its own user, with what it has been given: its folder, its permissions, the descriptors the shell passed it. A module is given nothing of its own. Its `permissions` are shown to the owner, but it can only use those of its app. How an app and its modules talk is the app's business.
 - **The modules an app is started with stay the same while it is open.** Installing, updating or removing one of them closes the app, as changing the app itself does, so it starts again with the new set.

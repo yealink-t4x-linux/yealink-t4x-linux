@@ -77,7 +77,7 @@ t48-apply network          # make the running phone follow a file changed by han
 
 ## An app's settings
 
-From the app's manifest ([app-protocol.md](app-protocol.md#the-manifest)): each has a key, a label, a default and a type, and may have a group and a hint. A group is a heading over its settings, which the keys step over; a hint is quiet words after the label, where there is room.
+From the app's manifest ([app-protocol.md](app-protocol.md#the-manifest)): each has a key, a label, a default and a type, and may have a group and a hint. A module's settings (level 13) are listed after the apps, each saying whose module it is, and kept in its own file, `apps/<module id>`; its app is handed them ([app-protocol.md](app-protocol.md#modules)). A group is a heading over its settings, which the keys step over; a hint is quiet words after the label, where there is room.
 
 | Type | Shown as |
 |---|---|

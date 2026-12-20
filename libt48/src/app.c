@@ -19,7 +19,7 @@
 
 #define NTIMERS 8
 #define NWATCH 8
-#define NSETTINGS 32
+#define NSETTINGS 64   /* an app's own, up to 32, and then its modules' (level 13) */
 
 static int sock = -1, closed;
 static int shell_api;              /* the level the shell said in HELLO */
