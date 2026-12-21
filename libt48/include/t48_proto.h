@@ -37,8 +37,12 @@
  * "multicast" permission.
  * 12 added notifications (NOTIFY, NOTIFY_CANCEL, OPENED), and agents: a second
  * program of an app's, declared in its manifest, that runs in the background
- * with the "background" permission (HELLO's T48_HELLO_AGENT). */
-#define T48_API_LEVEL 13
+ * with the "background" permission (HELLO's T48_HELLO_AGENT).
+ * 13 added a module's settings, handed to its app after the app's own SETTINGs
+ * as "<module id>:<key>=<value>".
+ * 14 added an app's page on the web setup page: a folder of its package, named
+ * in its manifest's "web", that works on the app's "files" (docs/web.md). */
+#define T48_API_LEVEL 14
 #define T48_API_MODULES 9   /* the level a module needs ("module_of" in its manifest): older shells refuse it */
 
 /* The shell starts the app with these in its environment. */

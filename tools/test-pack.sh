@@ -4,6 +4,7 @@
 # packed and indexed; the manifest's category (issue 30) must be one of the fixed
 # set, goes into index.json, and is General when the manifest has none. A module's
 # "module_of" (API level 9) must name another app, needs api 9, and goes into index.json.
+# "web" (level 14) names a folder in the package with an index.html, and a module has none.
 set -e
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 PACK="python3 $HERE/sdk/t48-pack"
@@ -69,4 +70,26 @@ $PACK --index "$T/feed" >/dev/null
 [ "$(mod_of radio.m17)" = radio ] || fail "the index carries module_of: $(mod_of radio.m17)"
 [ "$(mod_of radio)" = - ] || fail "an app has no module_of in the index: $(mod_of radio)"
 pass "index.json carries module_of for a module only"
+
+# an app's page (level 14): id, then its "web" line; a folder web/ with index.html in each
+webapp() {
+    app "$1" " \"web\": $2,"
+    mkdir -p "$T/src/$1/web/js" && echo '<!doctype html>' > "$T/src/$1/web/index.html" && echo '' > "$T/src/$1/web/js/a.js"
+}
+webapp editor '{ "dir": "web", "label": "Code plug editor" }'
+$PACK "$T/src/editor" "$T/feed" >/dev/null 2>&1 || fail "an app with a page is packed"
+webapp nolabel '{ "dir": "web" }'
+$PACK "$T/src/nolabel" "$T/feed" >/dev/null 2>&1 || fail "a page without a label is packed"
+for w in '{ "dir": "../web" }' '{ "dir": "/web" }' '{ "dir": ".web" }' '{ "dir": "web/" }' '"web"' '{ "dir": "web", "label": "" }'; do
+    webapp badweb "$w"
+    if $PACK "$T/src/badweb" "$T/feed" >/dev/null 2>"$T/err"; then fail "web $w is packed"; fi
+done
+webapp noindex '{ "dir": "web/js" }'
+if $PACK "$T/src/noindex" "$T/feed" >/dev/null 2>"$T/err"; then fail "a page with no index.html is packed"; fi
+grep -q 'the web page "web/js/index.html" is not in the folder' "$T/err" || fail "the refusal says why: $(cat "$T/err")"
+module page.mod 9 ' "module_of": "radio", "web": { "dir": "web" },'
+mkdir -p "$T/src/page.mod/web" && echo x > "$T/src/page.mod/web/index.html"
+if $PACK "$T/src/page.mod" "$T/feed" >/dev/null 2>"$T/err"; then fail "a module with a page is packed"; fi
+grep -q "a module has no web page" "$T/err" || fail "the refusal says why: $(cat "$T/err")"
+pass "a page is a folder in the package with an index.html, and an app's alone"
 echo "all t48-pack tests passed"

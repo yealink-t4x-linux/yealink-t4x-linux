@@ -88,11 +88,16 @@ const char *form_bytes(const struct req *r, const char *name, size_t *len);   /*
 const char *query(const struct req *r, const char *name);  /* the same for the address's ?a=b; good until the next call */
 void flash(struct req *r, int bad, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 void send_page(struct req *r, int status);                 /* what H() has made, as HTML */
+void send_as(struct req *r, int status, const char *type); /* the same, as that type */
+/* the next answer's Content-Security-Policy and X-Frame-Options, in place of the page's own */
+void web_policy(const char *csp, const char *frame);
 void send_file(struct req *r, const char *type, const char *filename);   /* the same, as a download */
 void redirect(struct req *r, const char *where);
 void page_refresh(int seconds);                            /* this page asks for itself again, for one that shows progress */
 void page_begin(struct req *r, const char *title, const char *nav);
 void page_end(struct req *r);
+void app_page_begin(struct req *r, const char *title);     /* an app's page: a thin bar, then the window is the app's */
+void app_page_end(struct req *r);
 void form_begin(struct req *r, const char *action, const char *more);   /* with the CSRF field in it */
 int sessions_count(void);
 void sessions_forget_others(const struct session *keep);
@@ -161,6 +166,7 @@ struct route {
 };
 extern const struct route routes[];
 void page_overview(struct req *r);
+void app_web_file(struct req *r);              /* GET /app/<id>/<path>: a file of an app's page (docs/web.md#an-apps-page) */
 /* apps from a file or an address (issue 134, docs/web.md) */
 int sideload_on(void);                         /* Allow apps from files, which only the phone's screen turns on */
 long long sideload_ms(void);                   /* how long a package waits: SIDELOAD_MS */
@@ -173,6 +179,8 @@ const char *web_theme(void);   /* the theme the phone is in, for <html data-them
 /* ---------- assets.c ---------- */
 
 extern const char asset_css[], asset_js[];
+/* where the themes end in the style sheet: /theme.css is the sheet up to here */
+#define THEMES_END "/* the themes end here"
 struct asset_font { const char *name; const unsigned char *data; unsigned len; };   /* served as /fonts/NAME */
 extern const struct asset_font asset_fonts[];   /* the last has no name */
 

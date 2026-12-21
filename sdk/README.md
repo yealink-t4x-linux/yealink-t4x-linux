@@ -42,6 +42,8 @@ include $(T48_SDK)/share/t48/app.mk
 
 `make` builds the phone's app folder in `build/arm/hello` and the same for the PC in `build/host/hello`; `make package` makes `build/hello-VERSION.t48app`; `make shot` starts it in the simulator and saves `build/shot.png`; `make check` runs `tests/*.script` in the simulator.
 
+`EXTRA` lists more files for the app folder, each copied beside the program. `WEB = web` copies the folder `web` into it whole, for an app's page on the web setup page (its manifest's `"web": {"dir": "web"}`, API level 14, [docs/web.md](https://github.com/yealink-t4x-linux/yealink-t4x-linux/blob/main/docs/web.md#an-apps-page)).
+
 ## Packages and feeds
 
 A `.t48app` is a tar.gz holding one folder named after the app's id, with its `manifest.json`, program and icon, so `tar -C /data/apps -xzf hello-0.1.0.t48app` installs it by hand. `t48-pack --index DIR` writes `DIR/index.json` for every package in `DIR`:
@@ -58,7 +60,7 @@ A `.t48app` is a tar.gz holding one folder named after the app's id, with its `m
 }
 ```
 
-`category` is the manifest's, General if it has none; `t48-pack` refuses a manifest whose category is not one of General, Games, Radio, Tools, Media. A module's entry also has `module_of`, the app it belongs to; `t48-pack` refuses a module whose `module_of` is not another app's id, or whose `api` is below 9 ([app-protocol.md](../docs/app-protocol.md#modules)). `url` is relative to the address of `index.json`. A feed is just that file and the packages beside it on any web server.
+`category` is the manifest's, General if it has none; `t48-pack` refuses a manifest whose category is not one of General, Games, Radio, Tools, Media. A module's entry also has `module_of`, the app it belongs to; `t48-pack` refuses a module whose `module_of` is not another app's id, or whose `api` is below 9 ([app-protocol.md](../docs/app-protocol.md#modules)). It also refuses a `web` whose folder is outside the package, or has no `index.html`, and a module with one. `url` is relative to the address of `index.json`. A feed is just that file and the packages beside it on any web server.
 
 ## Building the SDK
 
