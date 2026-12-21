@@ -404,6 +404,10 @@ Level 9. A module is a package that extends one app: support for another radio o
 - **The modules an app is started with stay the same while it is open.** Installing, updating or removing one of them closes the app, as changing the app itself does, so it starts again with the new set.
 - **A module goes in only beside its app,** and goes when its app is removed.
 
+![App settings: Clock, then Extra, a module of Module host](img/appsettings-module.png) ![Extra's settings](img/appconf-module.png)
+
+![The same on a T46S](img/appsettings-module-t46s.png)
+
 ```json
 {
   "id": "radio.m17",
