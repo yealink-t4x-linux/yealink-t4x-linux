@@ -496,6 +496,8 @@ struct manifest {
     int nsettings;
     struct manifest_file files[MANIFEST_FILES];
     int nfiles;
+    char web[64];        /* level 14: "web": {"dir": ...}, its page's folder, relative to dir; "" for none */
+    char web_label[48];  /* and its "label", what the web setup page's Apps page calls it */
     t48_surface icon;    /* px is NULL if the app has none we can read */
 };
 extern struct manifest apps[MAX_APPS];
@@ -515,6 +517,7 @@ void manifests_scan(const char *dirs);
 int manifest_id_ok(const char *id);
 int manifest_may(const struct manifest *m, const char *perm);
 int manifest_file_name_ok(const char *name);   /* a name a manifest's "files" may use */
+int manifest_web_dir_ok(const char *dir);      /* a folder a manifest's "web" may name: inside the package, no dot-names */
 uid_t manifest_uid(const char *id);            /* the user the app runs as, and who owns its folder */   /* a permission it asks for, such as "audio-out" */
 /* read one app folder's manifest: 0, or -1 with the reason in err */
 int manifest_read(const char *dir, struct manifest *m, char *err, size_t errn);

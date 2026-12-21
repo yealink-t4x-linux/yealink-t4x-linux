@@ -1,6 +1,6 @@
 # The app protocol
 
-API level 13. This is the contract between the shell (`t48-shell`) and an app. `libt48` wraps it for C programs, but an app in any language can speak it directly. The C definitions are in [`libt48/include/t48_proto.h`](../libt48/include/t48_proto.h). The design reasons are in [architecture.md](architecture.md#screen-and-input).
+API level 14. This is the contract between the shell (`t48-shell`) and an app. `libt48` wraps it for C programs, but an app in any language can speak it directly. The C definitions are in [`libt48/include/t48_proto.h`](../libt48/include/t48_proto.h). The design reasons are in [architecture.md](architecture.md#screen-and-input).
 
 ## What an app is given
 
@@ -458,6 +458,7 @@ An installed app is a folder holding `manifest.json`, the program and an icon. T
   { "key": "cam1_url", "label": "Picture URL", "group": "Camera 1", "type": "text", "default": "", "hint": "JPEG, http or https" }
   ```
 - `files`: up to four files the owner may put in the app's own folder (`$T48_APP_DATA`) and take out again, from the Apps page of the [web setup page](web.md#an-apps-files): a code plug, a list of channels, a game's saves. Each has a `name` (letters, digits, `.`, `-` and `_`, not starting with a dot), a `label` shown to the owner (the name without one) and a `max` in bytes. No file may be bigger than 1 MB (`APP_FILE_MAX` in `shell/shell.h`): a `max` over that, or none, is 1 MB. Older firmware ignores it.
+- `web` (level 14): `{"dir": "web", "label": "Code plug editor"}`, a folder of the package with an `index.html`, which the web setup page shows as the app's own page: a button with the `label` on the app's card on the Apps page opens it. The page can open and save the app's `files`, and nothing else of the phone's ([web.md](web.md#an-apps-page)). `dir` is inside the package, with no part starting with a dot; `label` is up to 47 characters, "Open" without one. A module has none. Older firmware ignores it.
 
   ```json
   "files": [{ "name": "codeplug.json", "label": "Code plug", "max": 1048576 }]

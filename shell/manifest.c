@@ -38,6 +38,23 @@ int manifest_file_name_ok(const char *name)
     return 1;
 }
 
+/* a folder or file inside a package, as "web" and its pages name one: names a "files" entry could
+ * have, with slashes between, so nothing outside it, nothing hidden and no ".." */
+int manifest_web_dir_ok(const char *dir)
+{
+    char part[64];
+    if (!*dir || strlen(dir) > 63) return 0;
+    for (const char *p = dir, *s; *p; p = *s ? s + 1 : s) {
+        s = strchr(p, '/');
+        if (!s) s = p + strlen(p);
+        if (s == p || (size_t)(s - p) >= sizeof part) return 0;
+        memcpy(part, p, (size_t)(s - p));
+        part[s - p] = 0;
+        if (!manifest_file_name_ok(part) || (*s == '/' && !s[1])) return 0;
+    }
+    return 1;
+}
+
 /* An unprivileged user for each app, the same one every time: there is no
  * account database to keep, the number comes from the id. */
 uid_t manifest_uid(const char *id)
@@ -170,6 +187,14 @@ int manifest_read(const char *dir, struct manifest *m, char *err, size_t errn)
         m->nfiles++;
     }
 
+    /* "web" (level 14): {"dir": "web", "label": "Code plug editor"}, a folder of the package's that the web
+     * setup page shows as the app's own page (docs/web.md#an-apps-page). A folder outside the package,
+     * or one with a dot-name in it, is left out, as is the page of a module: it has no files to work on */
+    const char *wb = t48_json_get(txt, e, "web");
+    if (wb && t48_json_str(t48_json_get(wb, e, "dir"), e, m->web, sizeof m->web) && !manifest_web_dir_ok(m->web)) m->web[0] = 0;
+    if (m->web[0] && (!t48_json_str(t48_json_get(wb, e, "label"), e, m->web_label, sizeof m->web_label) || !m->web_label[0]))
+        snprintf(m->web_label, sizeof m->web_label, "Open");
+
     /* "module_of" (level 9): a module of that app. It needs a shell that knows modules,
      * or an older one would list it as an app; a module of itself, or of nothing, is refused */
     if (t48_json_get(txt, e, "module_of") &&
@@ -184,6 +209,7 @@ int manifest_read(const char *dir, struct manifest *m, char *err, size_t errn)
         free(txt);
         return -1;
     }
+    if (m->module_of[0]) m->web[0] = 0;
 
     /* "agent" (level 12): {"exec": "..."}, a second program of the app's that runs in the background
      * (docs/app-protocol.md#agents); it is started only with the "background" permission and the owner's leave */

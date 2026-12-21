@@ -317,9 +317,19 @@ static void send_all(struct req *r, const char *p, size_t n)
     conn_send(&r->c, p, n, now_ms() + REQUEST_MS);
 }
 
+/* the security policy and framing of the next answer, when not the page's own (web_policy) */
+static char policy_csp[900];
+static char policy_frame[40];
+
+void web_policy(const char *csp, const char *frame)
+{
+    snprintf(policy_csp, sizeof policy_csp, "%s", csp);
+    snprintf(policy_frame, sizeof policy_frame, "%s", frame);
+}
+
 static void respond(struct req *r, int status, const char *type, const char *body, size_t len)
 {
-    char head[1800];
+    char head[2400];
     const char *what = status == 200 ? "OK" : status == 303 ? "See Other" : status == 307 ? "Temporary Redirect" : status == 400 ? "Bad Request" :
                        status == 403 ? "Forbidden" : status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed" :
                        status == 411 ? "Length Required" : status == 413 ? "Too Large" : "Error";
@@ -330,14 +340,16 @@ static void respond(struct req *r, int status, const char *type, const char *bod
         "Connection: close\r\n"
         "Cache-Control: no-store\r\n"
         "X-Content-Type-Options: nosniff\r\n"
-        "X-Frame-Options: DENY\r\n"
+        "X-Frame-Options: %s\r\n"
         "Referrer-Policy: same-origin\r\n"
-        "Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'; "
-        "frame-ancestors 'none'; base-uri 'none'\r\n"
-        "%s\r\n", status, what, type, len, extra_headers);
+        "Content-Security-Policy: %s\r\n"
+        "%s\r\n", status, what, type, len, policy_frame[0] ? policy_frame : "DENY",
+        policy_csp[0] ? policy_csp : "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'; "
+                                     "frame-ancestors 'none'; base-uri 'none'", extra_headers);
     send_all(r, head, (size_t)n);
     if (strcmp(r->method, "HEAD")) send_all(r, body, len);
     extra_headers[0] = 0;
+    policy_csp[0] = policy_frame[0] = 0;
 }
 
 static void add_header(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -353,6 +365,11 @@ static void add_header(const char *fmt, ...)
 void send_page(struct req *r, int status)
 {
     respond(r, status, "text/html; charset=utf-8", page.p ? page.p : "", page.n);
+}
+
+void send_as(struct req *r, int status, const char *type)
+{
+    respond(r, status, type, page.p ? page.p : "", page.n);
 }
 
 void send_file(struct req *r, const char *type, const char *filename)
@@ -726,6 +743,26 @@ static void transport_note(const struct req *r)
     else if (!cert.mldsa) H("<p class='note warn'>%s</p>", CLASSIC_NOTE);
 }
 
+/* an app's page (/apps/web): the whole window, under a thin bar of ours: back to Apps, its name,
+ * what was last saved (t48.js), how the connection stands, and Sign out. No menu or footer */
+void app_page_begin(struct req *r, const char *title)
+{
+    page.n = 0;
+    H("<!doctype html><html lang='en' data-theme='%s'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+      "<title>%s - T48S</title><link rel='stylesheet' href='/style.css'><script src='/t48.js' defer></script></head><body class='appfull'>"
+      "<header class='appbar'><a class='back' href='/apps'>Apps</a><h1>%s</h1><span id='appweb-status' role='status'></span>", web_theme(), title, title);
+    if (!r->c.ssl) H("<span class='pill warn' title='%s'>Plain HTTP</span>", HTTP_NOTE);
+    else if (!cert.mldsa) H("<span class='pill warn' title='%s'>Not quantum-safe</span>", CLASSIC_NOTE);
+    form_begin(r, "/logout", "class='out'");
+    H("<button type='submit' class='quiet'>Sign out</button></form></header>");
+}
+
+void app_page_end(struct req *r)
+{
+    H("</body></html>");
+    send_page(r, 200);
+}
+
 static void lone_begin(const char *title)
 {
     page.n = 0;
@@ -997,6 +1034,9 @@ static void handle(struct req *r)
 
     if (!post && !strncmp(r->path, "/.well-known/acme-challenge/", 28)) { acme_challenge(r); goto done; }
     if (!r->c.ssl && redirecting) { to_https(r); goto done; }
+    /* an app's page (docs/web.md#an-apps-page): its package's files, as public as the package, and
+     * walled off from the rest of the page; what it may change goes through /apps/web, paired */
+    if (!post && !strncmp(r->path, "/app/", 5)) { app_web_file(r); goto done; }
 
     /* nothing here needs pairing, or changes anything */
     if (!post && !strcmp(r->path, "/style.css")) {
@@ -1055,6 +1095,12 @@ static void handle(struct req *r)
     }
     /* nothing was kept of it, the form's token included: no change, only the reason */
     if (post && r->too_big) {
+        if (!strcmp(r->path, "/apps/file") && !strcmp(query(r, "api"), "1")) {   /* an app's page asked (/apps/web) */
+            page_reset();
+            H("Not saved: the file is over %d KB.", APP_FILE_MAX / 1024);
+            send_as(r, 413, "text/plain; charset=utf-8");
+            goto done;
+        }
         if (!strcmp(r->path, "/apps/file")) flash(r, 1, "Not uploaded: the file is over %d KB.", APP_FILE_MAX / 1024);
         else flash(r, 1, "Ringtone not saved: the file is over 2 MB.");
         redirect(r, !strcmp(r->path, "/apps/file") ? "/apps" : "/accounts");

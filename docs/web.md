@@ -61,6 +61,24 @@ An app whose manifest has `files` ([app-protocol.md](app-protocol.md#the-manifes
 - The page does not look inside a file: the app checks it when it reads it. An app that is open is not closed; it can have the kernel tell it of the new file (inotify), or read it next time it starts.
 - App files are not in the [backup file](#the-backup-file).
 
+## An app's page
+
+Level 14. An app whose manifest has `web` ([app-protocol.md](app-protocol.md#the-manifest)) has a page of its own on the web setup page: its card on the Apps page has a button with the manifest's label, which opens `/apps/web?id=<id>`. The app's page takes the whole window, in a frame under a thin bar of the web setup page's: back to Apps, the app's name and the page's label, what was last saved, a marker when the connection is plain HTTP, and Sign out. A radio app's code plug editor is the kind of thing it is for: the owner edits the code plug in the browser and saves it straight to the phone.
+
+- **Its files are its package's**, served from the folder `web` names at `/app/<id>/`, `index.html` first. They are as public as the package is in its feed: anyone who can reach the web setup page can fetch them, paired or not, so a page holds nothing secret. Each is opened one folder at a time without following a link, so a link in the package leads nowhere; a name with a part starting with a dot, `..` or anything but letters, digits, `.`, `-` and `_` is not found. Up to 4 MB a file. The type comes from the name: `.html`, `.js`, `.css`, `.json`, `.svg`, `.png`, `.woff2` and the like.
+- **It is walled off.** The page is sandboxed (`Content-Security-Policy: sandbox`, without `allow-same-origin`, and the frame's `sandbox` attribute): the browser runs it as a site of its own. It cannot read the web setup page, its cookie or its forms, and a change it sends straight to the phone has no pairing and comes from another site, so it is refused. It may run scripts, open windows, download, and fetch from the phone and from `https://` anywhere (lists from the internet, say). It is framed only by the phone's own page.
+- **It works on the app's `files`, and only those,** by asking the page around it with `postMessage`. The web setup page's script (`t48.js`) reads and writes them through `/apps/file` as the Files form does, with the browser's pairing and the form's token, so an upload from the page is the same as one from the form: no bigger than its `max`, written beside the file and renamed over it, the one before kept as `<name>.old`. The bar says what was last saved. The app is not closed; it can watch for the file as it would for an upload.
+
+The messages, each an object sent to `parent` with `postMessage(message, '*')`; the answer comes back to the page's window as a `message` event with the same `t48` and `seq`:
+
+| Sent | Answer |
+|---|---|
+| `{t48: 'hello', seq}` | `{ok: true, id, files: [{name, label, max}]}`: the app's id and the files it may read and write |
+| `{t48: 'read', seq, name}` | `{ok: true, text}`, or `{ok: false, missing, error}`: `missing` is true when the app has no such file yet |
+| `{t48: 'write', seq, name, text}` | `{ok: true}`, or `{ok: false, error}`: a name the manifest has not got, or text over its `max`, is refused |
+
+`seq` is the page's own, to match an answer to its question. Files are text (UTF-8). A page opened on its own, outside the frame, has no one to ask: it should say so, or work on a file the owner opens and saves in the browser.
+
 ## Apps from a file or an address
 
 While Settings, Apps, Allow apps from files is on at the phone ([apps.md](apps.md#apps-from-a-file-or-an-address)), the Apps page has a card, **Install from a file or address**. While it is off the card says so, and every route below answers 403. Nothing on the page can turn it on.

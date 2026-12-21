@@ -14,7 +14,8 @@
 #                   with the app started (settings: tests/APP.conf if there is one)
 #   make clean
 #
-# Optional: EXTRA (more files for the app folder), LDLIBS, CFLAGS, O (build folder).
+# Optional: EXTRA (more files for the app folder), WEB (a folder copied whole into it: the app's
+# page, its manifest's "web", API level 14), LDLIBS, CFLAGS, O (build folder).
 ifndef T48_SDK
 $(error T48_SDK is not set: point it at the unpacked SDK, see its README)
 endif
@@ -24,7 +25,8 @@ HOST_CC ?= cc
 O ?= build
 T48_FLAGS := -std=gnu99 -Wall -Wextra -Wno-format-truncation -D_GNU_SOURCE -ffunction-sections -fdata-sections
 FILES := manifest.json $(wildcard icon.ppm) $(EXTRA)
-DEPS := $(SRC) $(wildcard *.h) $(FILES) Makefile
+DEPS := $(SRC) $(wildcard *.h) $(FILES) $(if $(WEB),$(shell find $(WEB) -type f)) Makefile
+COPY_WEB = $(if $(WEB),rm -rf $(@D)/$(notdir $(WEB)) && cp -R $(WEB) $(@D)/)
 HOST_LIB := $(abspath $(O))/host-libt48/libt48.a
 SIM := $(T48_SDK)/bin/t48-sim --apps $(O)/host --data $(O)/sim --config $(O)/sim --state $(O)/sim $(if $(wildcard $(T48_SDK)/bin/t48-tls),--tls $(T48_SDK)/bin/t48-tls)
 
@@ -35,12 +37,14 @@ $(O)/arm/$(APP)/$(APP): $(DEPS)
 	@mkdir -p $(@D)
 	$(ARM_CC) -Os $(T48_FLAGS) $(CFLAGS) -static -s -Wl,--gc-sections -o $@ $(SRC) -lt48 $(LDLIBS) -lm
 	cp $(FILES) $(@D)/
+	$(COPY_WEB)
 
 # this PC, for the simulator: libt48 built from the source in the SDK
 $(O)/host/$(APP)/$(APP): $(DEPS) $(HOST_LIB)
 	@mkdir -p $(@D)
 	$(HOST_CC) -O2 -g $(T48_FLAGS) $(CFLAGS) -I$(T48_SHARE)/libt48/include -o $@ $(SRC) $(HOST_LIB) $(LDLIBS) -lm
 	cp $(FILES) $(@D)/
+	$(COPY_WEB)
 
 $(HOST_LIB):
 	$(MAKE) -C $(T48_SHARE)/libt48 CC=$(HOST_CC) O=$(patsubst %/,%,$(dir $(HOST_LIB))) $(HOST_LIB)

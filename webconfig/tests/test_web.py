@@ -1640,6 +1640,93 @@ class Paired(unittest.TestCase):
         self.assertEqual(b.flash("/apps"), (True, "Not downloaded: the app has no such file yet."))
         shutil.rmtree(d)
 
+    def test_74_app_page(self):
+        """an app's page (level 14): its package's folder, sandboxed, framed by /apps/web, which reads and
+        writes the files its manifest offers for it; nothing outside the folder, and nothing through a link"""
+        b, p = self.b, self.p
+        d = os.path.join(p.installed, "pager")
+        site = os.path.join(d, "site")
+        os.makedirs(os.path.join(site, "js"), exist_ok=True)
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            f.write("""{"id": "pager", "name": "Pager", "version": "1.0.0", "api": 14, "exec": "pager",
+                       "web": {"dir": "site", "label": "Code plug editor"},
+                       "files": [{"name": "plug.json", "label": "Code plug", "max": 64}]}""")
+        open(os.path.join(d, "pager"), "w").close()
+        with open(os.path.join(site, "index.html"), "w") as f:
+            f.write("<!doctype html><title>editor</title><script src='js/app.js'></script>")
+        with open(os.path.join(site, "js", "app.js"), "w") as f:
+            f.write("parent.postMessage({t48: 'hello'}, '*');")
+        with open(os.path.join(site, ".hidden"), "w") as f:
+            f.write("hidden")
+        os.symlink(os.path.join(p.config, "sip"), os.path.join(site, "link.html"))
+        os.symlink(p.config, os.path.join(site, "conf"))
+        # the Apps page: a button to it on the app's card
+        self.assertIn("<a class='button' href='/apps/web?id=pager'>Code plug editor</a>", b.get("/apps").body)
+        # its files: of their type, sandboxed (no allow-same-origin), framed only by the phone's own page
+        r = b.get("/app/pager")
+        self.assertEqual((r.status, r.getheader("Location")), (303, "/app/pager/"))
+        r = b.get("/app/pager/")
+        self.assertEqual(r.status, 200)
+        self.assertIn("<title>editor</title>", r.body)
+        self.assertEqual(r.getheader("Content-Type"), "text/html; charset=utf-8")
+        csp = r.getheader("Content-Security-Policy")
+        self.assertIn("sandbox allow-scripts", csp)
+        self.assertNotIn("allow-same-origin", csp)
+        self.assertNotIn("allow-top-navigation", csp)
+        self.assertIn("frame-ancestors 'self'", csp)
+        self.assertEqual(r.getheader("X-Frame-Options"), "SAMEORIGIN")
+        r = b.get("/app/pager/js/app.js")
+        self.assertEqual((r.status, r.getheader("Content-Type")), (200, "text/javascript; charset=utf-8"))
+        # nothing outside the folder, nothing hidden, no link followed, no other app's
+        for path in ("/app/pager/.hidden", "/app/pager/../manifest.json", "/app/pager/js/../../manifest.json",
+                     "/app/pager/link.html", "/app/pager/conf/sip", "/app/pager/nosuch.html", "/app/pager/js/",
+                     "/app/pager//index.html", "/app/pager/%2e%2e/manifest.json", "/app/nosuch/", "/app/filer/", "/app/../apps"):
+            self.assertEqual(b.get(path).status, 404, path)
+        # as public as the package: no pairing for its files; the page that can change them needs it
+        other = Browser(p)
+        self.assertEqual(other.get("/app/pager/").status, 200)
+        r = other.get("/apps/web?id=pager")
+        self.assertEqual((r.status, r.getheader("Location")), (303, "/"))
+        # the frame: sandboxed again, and the files it may ask for
+        r = b.get("/apps/web?id=pager")
+        self.assertEqual(r.status, 200)
+        self.assertIn("<header class='appbar'><a class='back' href='/apps'>Apps</a><h1>Pager: Code plug editor</h1>", r.body)
+        self.assertNotIn("<nav>", r.body)   # the whole window: no menu, no footer
+        self.assertNotIn("<footer>", r.body)
+        self.assertIn("Plain HTTP</span>", r.body)
+        self.assertIn("src='/app/pager/' sandbox='allow-scripts allow-forms", r.body)
+        self.assertIn("<li data-name='plug.json' data-label='Code plug' data-max='64'></li>", r.body)
+        self.assertIn("frame-src 'self'", r.getheader("Content-Security-Policy"))
+        self.assertEqual(r.getheader("X-Frame-Options"), "DENY")
+        self.assertEqual(b.get("/apps/web?id=filer").status, 303)   # no page: back to Apps
+        self.assertIs(b.flash("/apps")[0], True)
+        # what t48.js asks for it: plain answers, never a flash on the next page
+        path = os.path.join(p.dir, "appdata", "pager", "plug.json")
+        r = b.get("/apps/file?api=1&id=pager&name=plug.json")
+        self.assertEqual((r.status, r.body), (404, "Not read: the app has no such file yet."))
+        r = b.upload_bytes("/apps/file?api=1", {"id": "pager", "name": "plug.json"}, "file", "plug.json", b'{"zones": []}')
+        self.assertEqual((r.status, r.body), (200, "Saved"))
+        self.assertEqual(open(path, "rb").read(), b'{"zones": []}')
+        r = b.get("/apps/file?api=1&id=pager&name=plug.json")
+        self.assertEqual((r.status, r.raw), (200, b'{"zones": []}'))
+        r = b.upload_bytes("/apps/file?api=1", {"id": "pager", "name": "plug.json"}, "file", "plug.json", b"x" * 65)
+        self.assertEqual((r.status, r.body), (413, "Not uploaded: Code plug may be 1 KB at most."))
+        r = b.upload_bytes("/apps/file?api=1", {"id": "pager", "name": "other"}, "file", "x", b"x")
+        self.assertEqual((r.status, r.body), (404, "Not uploaded: no such file."))
+        self.assertEqual(b.get("/apps/file?api=1&id=pager&name=..%2Fmanifest.json").status, 404)
+        self.assertEqual(open(path, "rb").read(), b'{"zones": []}')
+        self.assertEqual(b.flash("/apps"), (None, ""))
+        # only from the phone's own page: another site's form, or one without the token, changes nothing
+        r = b.upload_bytes("/apps/file?api=1", {"id": "pager", "name": "plug.json"}, "file", "x", b"{}")
+        self.assertEqual(r.status, 200)
+        r = b.request("POST", "/apps/file?api=1", b"id=pager&name=plug.json", {"Content-Type": "application/x-www-form-urlencoded",
+                                                                              "Origin": "null"})
+        self.assertEqual(r.status, 403)
+        self.assertEqual(other.upload_bytes("/apps/file?api=1", {"id": "pager", "name": "plug.json"}, "file", "x", b"[]").status, 403)
+        self.assertEqual(open(path, "rb").read(), b"{}")
+        self.assertIn("app pager: plug.json saved by its page, 2 bytes", p.logtext())
+        shutil.rmtree(d)
+
     def test_74_app_setting_groups(self):
         """an app's settings under headings, each group a grid of its own, with hints under the fields"""
         b, p = self.b, self.p

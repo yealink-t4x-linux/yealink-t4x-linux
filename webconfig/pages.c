@@ -1658,9 +1658,19 @@ static void get_app_file(struct req *r)
     scan_apps();
     const struct manifest *m = manifest_id_ok(id) ? installed(id) : NULL;
     int fd = m && app_file(m, name) ? app_file_open(m, name, &st) : -1;
+    int api = !strcmp(query(r, "api"), "1");   /* the app's page asked (/apps/web): a plain answer, no flash */
     if (fd < 0 || st.st_size > APP_FILE_MAX) {
         if (fd >= 0) close(fd);
-        flash(r, 1, "Not downloaded: %s.", fd >= 0 ? "the file is too big" : !m || !app_file(m, name) ? "no such file" : "the app has no such file yet");
+        const char *why = fd >= 0 ? "the file is too big" : !m || !app_file(m, name) ? "no such file" : "the app has no such file yet";
+        if (api) {
+            page_reset();
+            raw("Not read: ", 10);
+            raw(why, strlen(why));
+            raw(".", 1);
+            send_as(r, fd >= 0 ? 413 : 404, "text/plain; charset=utf-8");
+            return;
+        }
+        flash(r, 1, "Not downloaded: %s.", why);
         redirect(r, "/apps");
         return;
     }
@@ -1669,6 +1679,15 @@ static void get_app_file(struct req *r)
     close(fd);
     if (got != st.st_size) {
         free(b);
+        if (api) {
+            const char *why = strerror(errno ? errno : EIO);
+            page_reset();
+            raw("Not read: ", 10);
+            raw(why, strlen(why));
+            raw(".", 1);
+            send_as(r, 500, "text/plain; charset=utf-8");
+            return;
+        }
         flash(r, 1, "Not downloaded: %s.", strerror(errno ? errno : EIO));
         redirect(r, "/apps");
         return;
@@ -1678,6 +1697,19 @@ static void get_app_file(struct req *r)
     free(b);
     logmsg("app %s: %s downloaded", id, name);
     send_file(r, "application/octet-stream", name);
+}
+
+/* how an upload went: to the Apps page as a flash, or to the app's page that asked as plain text */
+static void app_file_said(struct req *r, int api, int status, const char *text)
+{
+    if (api) {
+        page_reset();
+        raw(text, strlen(text));
+        send_as(r, status, "text/plain; charset=utf-8");
+        return;
+    }
+    flash(r, status >= 300, "%s", text);
+    redirect(r, "/apps");
 }
 
 /* the file the owner chose, in place of the app's own: written beside it, synced, renamed over
@@ -1690,9 +1722,15 @@ static void post_app_file(struct req *r)
     const struct manifest *m = line(r, "id", id, sizeof id) && manifest_id_ok(id) ? installed(id) : NULL;
     const struct manifest_file *mf = m && line(r, "name", name, sizeof name) ? app_file(m, name) : NULL;
     const char *data = form_bytes(r, "file", &len);
-    if (!mf) { flash(r, 1, "Not uploaded: no such file."); redirect(r, "/apps"); return; }
-    if (!data || !len) { flash(r, 1, "Not uploaded: no file chosen, or it is empty."); redirect(r, "/apps"); return; }
-    if ((long)len > mf->max) { flash(r, 1, "Not uploaded: %s may be %ld KB at most.", mf->label, (mf->max + 1023) / 1024); redirect(r, "/apps"); return; }
+    int api = !strcmp(query(r, "api"), "1");   /* the app's page asked (/apps/web): a plain answer, no flash */
+    if (!mf) { app_file_said(r, api, 404, "Not uploaded: no such file."); return; }
+    if (!data || !len) { app_file_said(r, api, 400, "Not uploaded: no file chosen, or it is empty."); return; }
+    if ((long)len > mf->max) {
+        char why[160];
+        snprintf(why, sizeof why, "Not uploaded: %s may be %ld KB at most.", mf->label, (mf->max + 1023) / 1024);
+        app_file_said(r, api, 413, why);
+        return;
+    }
     uid_t uid = manifest_uid(m->id);
     snprintf(dir, sizeof dir, "%s/%s", opt.data, m->id);
     mkdir(opt.data, 0755);
@@ -1710,14 +1748,165 @@ static void post_app_file(struct req *r)
         if (link(path, old) < 0) { /* nothing there before: nothing to keep */ }
         if (rename(tmp, path) < 0) { ok = 0; e = errno; }
     }
+    char said[200];
     if (!ok) {
         unlink(tmp);
-        flash(r, 1, "%s not uploaded: %s.", mf->label, strerror(e));
-    } else {
-        logmsg("app %s: %s uploaded, %zu bytes", m->id, mf->name, len);
-        flash(r, 0, "%s uploaded, %zu KB.", mf->label, (len + 1023) / 1024);
+        snprintf(said, sizeof said, "%s not uploaded: %s.", mf->label, strerror(e));
+        app_file_said(r, api, 500, said);
+        return;
     }
+    logmsg("app %s: %s %s, %zu bytes", m->id, mf->name, api ? "saved by its page" : "uploaded", len);
+    snprintf(said, sizeof said, "%s uploaded, %zu KB.", mf->label, (len + 1023) / 1024);
+    if (api) {
+        page_reset();
+        H("Saved");
+        send_as(r, 200, "text/plain; charset=utf-8");
+        return;
+    }
+    flash(r, 0, "%s", said);
     redirect(r, "/apps");
+}
+
+/* ---------- an app's page (level 14, docs/web.md#an-apps-page) ---------- */
+
+#define APP_WEB_MAX (4 * 1024 * 1024)   /* the most one file of an app's page may be */
+
+static const char *web_type(const char *name)
+{
+    static const char *const types[][2] = {
+        {"html", "text/html; charset=utf-8"}, {"htm", "text/html; charset=utf-8"}, {"js", "text/javascript; charset=utf-8"},
+        {"mjs", "text/javascript; charset=utf-8"}, {"css", "text/css; charset=utf-8"}, {"json", "application/json"},
+        {"map", "application/json"}, {"txt", "text/plain; charset=utf-8"}, {"svg", "image/svg+xml"}, {"png", "image/png"},
+        {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"}, {"gif", "image/gif"}, {"webp", "image/webp"}, {"ico", "image/x-icon"},
+        {"woff2", "font/woff2"}, {"woff", "font/woff"}, {"wasm", "application/wasm"},
+    };
+    const char *dot = strrchr(name, '.');
+    for (unsigned i = 0; dot && i < sizeof types / sizeof types[0]; i++)
+        if (!strcasecmp(dot + 1, types[i][0])) return types[i][1];
+    return "application/octet-stream";
+}
+
+/* the app installed with a page, from the start of p ("<id>/..."): the rest after the slash in *rest */
+static const struct manifest *web_app(const char *p, const char **rest)
+{
+    char id[64];
+    const char *s = strchr(p, '/');
+    size_t n = s ? (size_t)(s - p) : strlen(p);
+    if (n >= sizeof id) return NULL;
+    memcpy(id, p, n);
+    id[n] = 0;
+    *rest = s ? s + 1 : NULL;
+    if (!manifest_id_ok(id)) return NULL;
+    scan_apps();
+    const struct manifest *m = installed(id);
+    return m && m->web[0] ? m : NULL;
+}
+
+/* name inside the app's page folder, opened without following a link anywhere on the way: the
+ * package's own folders are walked one at a time, so a link it carries leads nowhere. -1 if not there */
+static int web_open(const struct manifest *m, const char *name, struct stat *st)
+{
+    char rel[200];
+    snprintf(rel, sizeof rel, "%s/%s", m->web, name);
+    int fd = open(m->dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    for (char *p = rel, *s; fd >= 0 && p; p = s) {
+        if ((s = strchr(p, '/'))) *s++ = 0;
+        int next = openat(fd, p, (s ? O_DIRECTORY : O_NONBLOCK) | O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        close(fd);
+        fd = next;
+    }
+    if (fd >= 0 && (fstat(fd, st) < 0 || !S_ISREG(st->st_mode))) { close(fd); fd = -1; }
+    return fd;
+}
+
+/* the part of an address after /app/<id>/: names a "files" entry could have, slashes between */
+static int web_name_ok(const char *name)
+{
+    char part[64];
+    if (!*name || strlen(name) > 120) return 0;
+    for (const char *p = name, *s; *p; p = *s ? s + 1 : s) {
+        s = strchr(p, '/');
+        if (!s) s = p + strlen(p);
+        if (s == p || (size_t)(s - p) >= sizeof part) return 0;
+        memcpy(part, p, (size_t)(s - p));
+        part[s - p] = 0;
+        if (!manifest_file_name_ok(part) || (*s == '/' && !s[1])) return 0;
+    }
+    return 1;
+}
+
+/* GET /app/<id>/<name>: a file of the app's page. Served to anyone who can reach the page, as the
+ * package is to anyone who can reach its feed, and sandboxed: the page runs as a site of its own
+ * (an opaque origin), so it can read nothing of the web setup page's, nor change anything
+ * through it. What it may do with the app's files is /apps/web's, which frames it. */
+void app_web_file(struct req *r)
+{
+    const char *rest = NULL;
+    const struct manifest *m = web_app(r->path + 5, &rest);
+    if (!m) { web_plain(r, 404, "Not found"); return; }
+    if (!rest) {
+        char where[100];
+        snprintf(where, sizeof where, "/app/%s/", m->id);
+        redirect(r, where);
+        return;
+    }
+    char name[128];
+    snprintf(name, sizeof name, "%s", *rest ? rest : "index.html");
+    struct stat st;
+    int fd = web_name_ok(name) ? web_open(m, name, &st) : -1;
+    if (fd < 0 || st.st_size > APP_WEB_MAX) {
+        if (fd >= 0) close(fd);
+        web_plain(r, 404, "Not found");
+        return;
+    }
+    char *b = malloc((size_t)st.st_size + 1);
+    ssize_t got = b ? read(fd, b, (size_t)st.st_size) : -1;
+    close(fd);
+    if (got != st.st_size) { free(b); web_plain(r, 500, "Not read"); return; }
+    page_reset();
+    raw(b, (size_t)got);
+    free(b);
+    /* 'self' names the phone as the browser reached it too: in a sandbox, 'self' alone is the page's
+     * own opaque origin in some browsers. Out: https anywhere, for an app's page that fetches lists */
+    char origin[160] = "";
+    if (strspn(r->host, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-:[]") == strlen(r->host) && r->host[0])
+        snprintf(origin, sizeof origin, " %s://%s", r->c.ssl ? "https" : "http", r->host);
+    char csp[900];
+    snprintf(csp, sizeof csp,
+             "default-src 'self'%s; script-src 'self'%s; style-src 'self'%s 'unsafe-inline'; img-src 'self'%s data: blob:; "
+             "font-src 'self'%s data:; connect-src 'self'%s https:; media-src 'self'%s blob:; object-src 'none'; base-uri 'none'; "
+             "form-action 'self'%s; frame-ancestors 'self'%s; "
+             "sandbox allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox",
+             origin, origin, origin, origin, origin, origin, origin, origin, origin);
+    web_policy(csp, "SAMEORIGIN");
+    send_as(r, 200, web_type(name));
+}
+
+/* GET /apps/web?id=: the app's page, framed, the whole window under a thin bar of ours. The frame is
+ * sandboxed; it asks this page (t48.js) for the files its manifest offers, by postMessage, and this
+ * page reads and writes them through /apps/file as the Files form does, paired and with the token */
+static void page_app_web(struct req *r)
+{
+    const char *rest;
+    const struct manifest *m = web_app(query(r, "id"), &rest);
+    if (!m) {
+        flash(r, 1, "That app has no page.");
+        redirect(r, "/apps");
+        return;
+    }
+    char title[120];
+    snprintf(title, sizeof title, "%s: %s", m->name, m->web_label);
+    app_page_begin(r, title);
+    form_begin(r, "/apps/file", "id='appweb-form' hidden");
+    H("</form><ul id='appweb-files' hidden>");
+    for (int k = 0; k < m->nfiles; k++)
+        H("<li data-name='%s' data-label='%s' data-max='%l'></li>", m->files[k].name, m->files[k].label, m->files[k].max);
+    H("</ul><iframe id='appweb' class='appweb' data-id='%s' title='%s' src='/app/%u/' "
+      "sandbox='allow-scripts allow-forms allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox'></iframe>",
+      m->id, title, m->id);
+    web_policy("default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'; frame-src 'self'; "
+               "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'", "DENY");
+    app_page_end(r);
 }
 
 /* one app's card on the Apps page, from its line of t48-app list. f[13]: the app a module
@@ -1752,6 +1941,9 @@ static int app_card(struct req *r, char **f, char **parent)
         }
     }
     H("</p><div class='actions'>");
+    /* level 14: the app's own page, framed by ours */
+    if (m && m->web[0] && !mod && strcmp(st, "available") && strcmp(st, "unsupported"))
+        H("<a class='button' href='/apps/web?id=%u'>%s</a>", id, m->web_label);
     if (!strcmp(st, "available") && orphan) H("<p class='dim'>Install %s first.</p>", pname);
     else if (!strcmp(st, "available") || !strcmp(st, "update")) {
         form_begin(r, !strcmp(st, "update") ? "/apps/update" : "/apps/install", "class='inline'");
@@ -3228,6 +3420,7 @@ const struct route routes[] = {
     {"POST", "/apps/feeds/remove", post_feed_remove},
     {"POST", "/apps/feeds/name", post_feed_name},
     {"GET", "/apps/sideload", page_sideload},
+    {"GET", "/apps/web", page_app_web},
     {"POST", "/apps/sideload/url", post_sideload_url},
     {"POST", "/apps/sideload/confirm", post_sideload_confirm},
     {"POST", "/apps/sideload/cancel", post_sideload_cancel},
