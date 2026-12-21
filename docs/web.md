@@ -73,11 +73,13 @@ Level 14. An app whose manifest has `web` ([app-protocol.md](app-protocol.md#the
 - **It is walled off.** The page is sandboxed (`Content-Security-Policy: sandbox`, without `allow-same-origin`, and the frame's `sandbox` attribute): the browser runs it as a site of its own. It cannot read the web setup page, its cookie or its forms, and a change it sends straight to the phone has no pairing and comes from another site, so it is refused. It may run scripts, open windows, download, and fetch from the phone and from `https://` anywhere (lists from the internet, say). It is framed only by the phone's own page.
 - **It works on the app's `files`, and only those,** by asking the page around it with `postMessage`. The web setup page's script (`t48.js`) reads and writes them through `/apps/file` as the Files form does, with the browser's pairing and the form's token, so an upload from the page is the same as one from the form: no bigger than its `max`, written beside the file and renamed over it, the one before kept as `<name>.old`. The bar says what was last saved. The app is not closed; it can watch for the file as it would for an upload.
 
+- **It can look as the phone does.** `/theme.css` is the web setup page's themes alone: each theme's colours and face as CSS variables (`--bg`, `--panel`, `--key`, `--on-key`, `--line`, `--text`, `--dim`, `--lit`, `--good`, `--bad`, `--sel`, `--on-sel`, `--head`, `--on-head`, `--first`, `--on-first`, `--field`, `--face` and the corner `--r`), each in its dark and light form by the browser's, with nothing else in it. A page links it, puts the theme `hello` gives in `<html data-theme>`, and styles itself with the variables. Its fonts, at `/fonts/`, may be loaded by the page (`Access-Control-Allow-Origin: *`); they are public too.
+
 The messages, each an object sent to `parent` with `postMessage(message, '*')`; the answer comes back to the page's window as a `message` event with the same `t48` and `seq`:
 
 | Sent | Answer |
 |---|---|
-| `{t48: 'hello', seq}` | `{ok: true, id, files: [{name, label, max}]}`: the app's id and the files it may read and write |
+| `{t48: 'hello', seq}` | `{ok: true, id, files: [{name, label, max}], theme}`: the app's id, the files it may read and write, and the phone's theme (`switchboard`, `directory` or `twotone`) |
 | `{t48: 'read', seq, name}` | `{ok: true, text}`, or `{ok: false, missing, error}`: `missing` is true when the app has no such file yet |
 | `{t48: 'write', seq, name, text}` | `{ok: true}`, or `{ok: false, error}`: a name the manifest has not got, or text over its `max`, is refused |
 

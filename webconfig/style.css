@@ -20,6 +20,7 @@
 /* Two-tone: the coloured body and ivory keys of a 1960s telephone, in Figtree */
 [data-theme=twotone]{color-scheme:dark;--face:"T48 Figtree";--bg:#1c3557;--panel:#28466f;--key:#efe8d8;--on-key:#1b2a40;--lip:#bdb49e;--line:#3f5f8b;--text:#f3eee2;--dim:#b1bfd2;--lit:#ffc94d;--good:#46cf86;--bad:#f2664f;--sel:#efe8d8;--on-sel:#1b2a40;--on-bad:#2b0b06;--head:#1c3557;--on-head:#f3eee2;--first:#ffc94d;--on-first:#1b2333;--field:#16294a;--r:12px}
 @media (prefers-color-scheme:light){[data-theme=twotone]{color-scheme:light;--bg:#efe8d8;--panel:#faf6ec;--key:#1c3557;--on-key:#f3eee2;--lip:#0f2038;--line:#cfc6b0;--text:#1b2a40;--dim:#5c6a7d;--good:#178a52;--bad:#c9412b;--sel:#1c3557;--on-sel:#f3eee2;--on-bad:#fff;--head:#efe8d8;--on-head:#1b2a40;--field:#fff}}
+/* the themes end here: /theme.css is this sheet up to this line, for an app's page (docs/web.md#an-apps-page) */
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 var(--face),system-ui,sans-serif}

@@ -179,6 +179,8 @@ const char *web_theme(void);   /* the theme the phone is in, for <html data-them
 /* ---------- assets.c ---------- */
 
 extern const char asset_css[], asset_js[];
+/* where the themes end in the style sheet: /theme.css is the sheet up to here */
+#define THEMES_END "/* the themes end here"
 struct asset_font { const char *name; const unsigned char *data; unsigned len; };   /* served as /fonts/NAME */
 extern const struct asset_font asset_fonts[];   /* the last has no name */
 

@@ -1044,11 +1044,21 @@ static void handle(struct req *r)
         respond(r, 200, "text/css; charset=utf-8", asset_css, strlen(asset_css));
         goto done;
     }
+    /* the themes alone, the style sheet up to its mark: for an app's page to look as the phone does */
+    if (!post && !strcmp(r->path, "/theme.css")) {
+        const char *end = strstr(asset_css, THEMES_END);
+        add_header("Cache-Control: max-age=600\r\n");
+        respond(r, 200, "text/css; charset=utf-8", asset_css, end ? (size_t)(end - asset_css) : strlen(asset_css));
+        goto done;
+    }
     if (!post && !strncmp(r->path, "/fonts/", 7)) {
         const struct asset_font *f = asset_fonts;
         while (f->name && strcmp(f->name, r->path + 7)) f++;
         if (!f->name) { plain(r, 404, "Not found"); goto done; }
         add_header("Cache-Control: max-age=86400\r\n");
+        /* an app's page is a site of its own (sandboxed), and a browser fetches fonts for a page
+         * only when they say it may: they're public, as the page's own files are */
+        add_header("Access-Control-Allow-Origin: *\r\n");
         respond(r, 200, "font/woff2", (const char *)f->data, f->len);
         goto done;
     }

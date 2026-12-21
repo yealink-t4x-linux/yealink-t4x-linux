@@ -1277,7 +1277,19 @@ class Paired(unittest.TestCase):
                 r = s.get(path)
                 self.assertEqual((r.status, r.getheader("Content-Type")), (200, "font/woff2"), path)
                 self.assertEqual(r.raw[:4], b"wOF2", path)
+                # an app's page is a site of its own to the browser, and may load them
+                self.assertEqual(r.getheader("Access-Control-Allow-Origin"), "*", path)
         self.assertEqual(s.get("/fonts/none.woff2").status, 404)
+        # the themes alone, for an app's page: every theme's colours and faces, and none of the page's rules
+        t = s.get("/theme.css")
+        self.assertEqual((t.status, t.getheader("Content-Type")), (200, "text/css; charset=utf-8"))
+        self.assertTrue(css.body.startswith(t.body))
+        for name in ("switchboard", "directory", "twotone"):
+            self.assertIn("[data-theme=%s]{" % name, t.body)
+        for v in ("--bg:", "--panel:", "--key:", "--text:", "--dim:", "--first:", "--face:", "--r:", "/fonts/b612-regular.woff2"):
+            self.assertIn(v, t.body)
+        self.assertNotIn("box-sizing", t.body)
+        self.assertNotIn("themes end here", t.body)
         self.assertEqual(s.get("/fonts/../style.css").status, 404)
         p.set("screen", "theme", "switchboard")
 

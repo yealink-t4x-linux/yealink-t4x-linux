@@ -30,7 +30,7 @@ document.querySelectorAll('[data-ask]').forEach(function (b) {
     var d = ev.data;
     if (ev.source !== frame.contentWindow || !d || typeof d !== 'object' || typeof d.t48 !== 'string') return;
     var f = typeof d.name === 'string' && Object.prototype.hasOwnProperty.call(files, d.name) ? files[d.name] : null;
-    if (d.t48 === 'hello') return answer(d, { ok: true, id: id, files: list() });
+    if (d.t48 === 'hello') return answer(d, { ok: true, id: id, files: list(), theme: document.documentElement.getAttribute('data-theme') });
     if (d.t48 !== 'read' && d.t48 !== 'write') return answer(d, { ok: false, error: 'Not something this page does' });
     if (!f) return answer(d, { ok: false, error: 'Not a file the app offers' });
     if (d.t48 === 'read') {
