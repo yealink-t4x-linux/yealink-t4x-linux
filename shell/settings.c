@@ -1569,12 +1569,32 @@ static void build_appsettings(void)
         snprintf(add_menu(apps[i].name, P_APPCONF, v)->arg, sizeof rows[0].arg, "%s", apps[i].id);
         n++;
     }
+    /* level 13: a module's settings, which its app hands on to it */
+    for (int i = 0; i < napps; i++) {
+        const struct manifest *mods[MAX_MODULES];
+        int nm = manifest_modules_of(apps[i].id, mods, MAX_MODULES);
+        for (int k = 0; k < nm; k++) {
+            if (!mods[k]->nsettings) continue;
+            char v[60];
+            snprintf(v, sizeof v, "%s module, %d setting%s", apps[i].name, mods[k]->nsettings, mods[k]->nsettings == 1 ? "" : "s");
+            snprintf(add_menu(mods[k]->name, P_APPCONF, v)->arg, sizeof rows[0].arg, "%s", mods[k]->id);
+            n++;
+        }
+    }
     if (!n) snprintf(add(R_NOTE, "")->value, sizeof rows[0].value, "No apps with settings");
+}
+
+/* settings of id changed: the app in front restarts with them, if they are its own or
+ * those of one of its modules (level 13), which it hands on as it starts them */
+static void settings_changed(const char *id)
+{
+    const struct manifest *m = manifest_find(id);
+    if (!strcmp(app_id(), id) || (m && m->module_of[0] && !strcmp(app_id(), m->module_of))) app_quit();
 }
 
 static void build_appconf(const char *id)
 {
-    const struct manifest *m = installed(id);
+    const struct manifest *m = manifest_find(id);   /* an app, or a module (level 13) */
     char file[80];
     if (!m) { snprintf(title, sizeof title, "App settings"); return; }
     snprintf(title, sizeof title, "%s", m->name);
@@ -1598,7 +1618,7 @@ static void build_appconf(const char *id)
         if (group[0]) snprintf(r->arg, sizeof r->arg, "%s", group);   /* named on the keyboard: "Camera 1: Name" */
     }
     /* level 12: what the shell lets it do, kept by the shell (the "agents" and "notify" files), not the app */
-    if (m->api >= 12 || m->agent[0]) {
+    if (!m->module_of[0] && (m->api >= 12 || m->agent[0])) {
         char ikey[96];
         add(R_HEAD, "Notifications");
         if (m->agent[0] && manifest_may(m, "background"))
@@ -1740,7 +1760,7 @@ static void build_feed(const char *arg)
 static void build_storeapp(const char *id)
 {
     const struct store_app *a = store_find(id);
-    const struct manifest *m = installed(id);
+    const struct manifest *m = manifest_find(id);   /* a module's too: its settings (level 13) */
     char v[200];
     snprintf(title, sizeof title, "%s", a ? a->name : m ? m->name : id);
     if (!a) { snprintf(add(R_NOTE, "")->value, sizeof rows[0].value, store_state == ST_LOADING ? "Loading" : "Not in the feed"); return; }
@@ -2034,7 +2054,7 @@ static void mark_dirty(const char *file)
     /* any account's file: baresip is restarted once, with all of them */
     if (!strncmp(file, "sip", 3)) snprintf(dirty, sizeof dirty, "sip");
     if (!strcmp(file, "phone")) run_apply("phone");
-    if (!strncmp(file, "apps/", 5) && !strcmp(app_id(), file + 5)) app_quit();   /* it restarts with the new values */
+    if (!strncmp(file, "apps/", 5)) settings_changed(file + 5);   /* it restarts with the new values */
 }
 
 static void store_value(const struct row *r, const char *value)
@@ -2123,7 +2143,7 @@ static void do_action(const struct row *r)
         char path[400];
         snprintf(path, sizeof path, "%s/apps/%s.conf", opt.config, r->def);
         unlink(path);
-        if (!strcmp(app_id(), r->def)) app_quit();
+        settings_changed(r->def);
         break;
     }
     case A_FW_BACKUP: fw_job("backup", "Backing up"); break;

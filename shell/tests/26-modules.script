@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Modules (API level 9, docs/app-protocol.md#modules), against feeds 10 and 11 made by
 # tests/mkfeeds.sh: a module goes in only beside its app, is listed under it and never in
-# the launcher, is handed to the app in T48_MODULES, closes the app when it changes, and
-# goes when the app goes.
+# the launcher, is handed to the app in T48_MODULES, its settings handed to the app too
+# (level 13), closes the app when it changes, and goes when the app goes.
 run mkdir -p simdata && ln -sfn $PWD/feeds/10 simdata/feed
 run ./t48-config --config simdata/config set feed url file://$PWD/simdata/feed/index.json
 wait 200
@@ -64,6 +64,17 @@ waitlog modhost: modules
 run grep -q "modhost: modules .*/simdata/installed/modhost.extra:.*/simdata/installed/modhost.more$" sim.log
 run grep -q "modhost: modhost.extra has a manifest" sim.log
 run grep -q "modhost: modhost.more has a manifest" sim.log
+# level 13: a module's settings are handed to its app, the manifest's defaults at first
+run grep -q "modhost: setting modhost.extra:server=a.example, pin not set$" sim.log
+key x
+waitscreen launcher 3000
+# the owner's: the app has them the next time it starts
+run ./t48-config --config simdata/config set apps/modhost.extra server b.example
+run ./t48-config --config simdata/config set apps/modhost.extra pin 1234
+key ok
+expect app
+expectstate appid modhost
+waitlog modhost: setting modhost.extra:server=b.example, pin set
 
 # ---- a module updated while the app is open: the app is closed ----
 run ln -sfn $PWD/feeds/11 simdata/feed
@@ -72,6 +83,39 @@ waitlog watch: modhost, or a module of it, was added, removed or replaced while 
 waitstate app none 5000
 wait 1500
 expectstate installed.modhost.extra 1.1.0
+
+# ---- the owner sets a module's settings in Settings, App settings, after the apps ----
+key x
+expect idle
+touch 700 420
+expect settings
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+expectstate settings.row App_settings
+key ok
+expectstate settings.page appsettings
+expectstate settings.row Clock
+key down
+expectstate settings.row Extra
+expectstate settings.value Module_host_module,_2_settings
+shot shots/appsettings-module.png
+key ok
+expectstate settings.page appconf
+# Server, PIN and Reset: no Notifications, which are its app's
+expectstate settings.rows 3
+expectstate settings.row Server
+expectstate settings.value b.example
+shot shots/appconf-module.png
+key x
+expectstate settings.page appsettings
+key x
+key x
 
 # ---- a module alone can go; the app with the rest when it goes ----
 run ./t48-app --apps simdata/installed:apps --config simdata/config --data simdata/appdata --state simdata/state remove modhost.more > /dev/null

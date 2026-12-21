@@ -17,7 +17,7 @@
 #            tests/feeds-trust.sh: neither may replace what the official feed installed
 #   feeds/10, 11: modules (API level 9, tests/26-modules.script): modhost (tests/modhost.c,
 #            which says which modules it was given), its modules modhost.extra and
-#            modhost.more, and orphan.mod, a module of an app no feed has; feed 11 has
+#            modhost.more (Extra with settings, level 13), and orphan.mod, a module of an app no feed has; feed 11 has
 #            modhost.extra 1.1.0
 #   feeds/official: no apps, the official feed in the tests (T48_OFFICIAL_FEED), which
 #            never reach the internet; feeds/bad: an index that is not JSON
@@ -74,9 +74,11 @@ module() {
     d="$O/feeds/src/$4/$1-$3/$1"
     mkdir -p "$d"
     cp "$O/apps/clock/clock" "$d/"
+    more=""
+    [ -z "$6" ] || more=", \"settings\": $6"
     cat > "$d/manifest.json" <<JSON
 { "id": "$1", "name": "$2", "version": "$3", "api": 9, "exec": "clock", "module_of": "$5",
-  "description": "A test module", "permissions": [] }
+  "description": "A test module", "permissions": []$more }
 JSON
     $PACK "$d" "$O/feeds/$4" >/dev/null 2>&1
 }
@@ -84,10 +86,12 @@ for n in 10 11; do
     mkdir -p "$O/feeds/src/$n/modhost-1.0.0" && cp -r "$O/extra/modhost" "$O/feeds/src/$n/modhost-1.0.0/"
     $PACK "$O/feeds/src/$n/modhost-1.0.0/modhost" "$O/feeds/$n" >/dev/null 2>&1
 done
-module modhost.extra Extra 1.0.0 10 modhost
+# Extra has settings (level 13): its app is handed them, as "modhost.extra:<key>"
+XS='[{"key": "server", "label": "Server", "type": "text", "default": "a.example"}, {"key": "pin", "label": "PIN", "type": "password", "default": ""}]'
+module modhost.extra Extra 1.0.0 10 modhost "$XS"
 module modhost.more More 1.0.0 10 modhost
 module orphan.mod Orphan 1.0.0 10 nothere
-module modhost.extra Extra 1.1.0 11 modhost
+module modhost.extra Extra 1.1.0 11 modhost "$XS"
 module modhost.more More 1.0.0 11 modhost
 app clock Clock 9.9.9 1 hostile
 app memo Memo 2.0.0 1 hostile

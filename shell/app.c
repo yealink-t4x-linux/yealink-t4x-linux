@@ -683,6 +683,22 @@ int app_launch(const struct manifest *m)
         else snprintf(kv, sizeof kv, "%s", m->settings[i]);
         send_msg(T48_MSG_SETTING, kv, strlen(kv));
     }
+    /* level 13: its modules' settings, after its own, as "<module id>:<key>=<value>". The app
+     * runs its modules and hands them on: a module cannot read the owner's settings itself */
+    const struct manifest *mods[MAX_MODULES];
+    int nmods = manifest_modules_of(m->id, mods, MAX_MODULES);
+    for (int k = 0; k < nmods; k++) {
+        snprintf(conf, sizeof conf, "apps/%s", mods[k]->id);
+        for (int i = 0; i < mods[k]->nsettings; i++) {
+            char key[64], val[200], kv[340];
+            const char *s = mods[k]->settings[i];
+            size_t kl = strcspn(s, "=");
+            snprintf(key, sizeof key, "%.*s", (int)kl, s);
+            if (cfg_get(conf, key, val, sizeof val)) snprintf(kv, sizeof kv, "%s:%s=%s", mods[k]->id, key, val);
+            else snprintf(kv, sizeof kv, "%s:%s", mods[k]->id, s);
+            send_msg(T48_MSG_SETTING, kv, strlen(kv));
+        }
+    }
     app_theme();
     send_msg(T48_MSG_START, NULL, 0);
     sound_sync();

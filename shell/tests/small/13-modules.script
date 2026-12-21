@@ -30,4 +30,31 @@ shot shots/t46s-apps-module-host.png
 key soft4
 key soft4
 expect launcher
+# level 13: a module's settings in App settings, after the apps, saying whose module it is
+key soft4
+expect idle
+key soft4
+expect settings
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+expectstate settings.row App_settings
+key soft1
+expectstate settings.page appsettings
+expectstate settings.row Clock
+key down
+expectstate settings.row Extra
+expectstate settings.value Module_host_module,_2_settings
+shot shots/t46s-appsettings-module.png
+key soft1
+expectstate settings.page appconf
+expectstate settings.rows 3
+expectstate settings.row Server
+expectstate settings.value a.example
+shot shots/t46s-appconf-module.png
 quit

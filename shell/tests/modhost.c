@@ -2,7 +2,8 @@
 /* An app with modules (API level 9), for tests/26-modules.script: it says on
  * standard error which module folders the shell gave it in T48_MODULES, and
  * what each one's manifest calls itself, as an app that runs its modules
- * would find them. Packed into the test feeds by tests/mkfeeds.sh. */
+ * would find them, and (level 13) the settings it was handed for its module
+ * Extra, as "modhost.extra:<key>". Packed into the test feeds by tests/mkfeeds.sh. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,8 @@ int main(void)
         fprintf(stderr, "modhost: %s %s\n", strrchr(d, '/') ? strrchr(d, '/') + 1 : d, f ? "has a manifest" : "has no manifest");
         if (f) fclose(f);
     }
+    fprintf(stderr, "modhost: setting modhost.extra:server=%s, pin %s\n", t48_setting("modhost.extra:server", "(none)"),
+            t48_setting("modhost.extra:pin", "")[0] ? "set" : "not set");
     draw();
     while (t48_poll(&ev, -1) >= 0) {
         if (ev.type == T48_EV_QUIT) break;

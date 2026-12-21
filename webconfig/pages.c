@@ -1548,7 +1548,7 @@ static const struct manifest *installed(const char *id)
 /* level 12: an app that may notify, or has an agent, has the shell's Notifications settings too, as on
  * the phone (shell/settings.c); they are kept in the shell's own files, "agents" and "notify", not the app's */
 static const char *const notify_levels[4][2] = {{"all", "All"}, {"alerts", "Alerts"}, {"quiet", "Quiet"}, {"off", "Off"}};
-static int app_notifies(const struct manifest *m) { return m->api >= 12 || m->agent[0]; }
+static int app_notifies(const struct manifest *m) { return !m->module_of[0] && (m->api >= 12 || m->agent[0]); }   /* a module's app notifies, not it */
 static int app_may_agent(const struct manifest *m) { return m->agent[0] && manifest_may(m, "background"); }
 
 static void app_settings_form(struct req *r, const struct manifest *m)
@@ -1726,7 +1726,7 @@ static int app_card(struct req *r, char **f, char **parent)
 {
     int updates = 0;
     const char *id = f[1], *st = f[7];
-    const struct manifest *m = installed(id);
+    const struct manifest *m = manifest_find(id);   /* an app, or a module: its settings too (level 13) */
     const char *mod = f[13] && strcmp(f[13], "-") ? f[13] : NULL, *pname = parent ? parent[2] : mod;
     int orphan = mod && !installed(mod);
     long kb = (atol(f[6]) ? atol(f[6]) : atol(f[5])) / 1024 + 1;
@@ -1940,7 +1940,7 @@ static void post_app_settings(struct req *r)
     char id[64], file[80], name[64], v[201];
     int bad = 0;
     scan_apps();
-    const struct manifest *m = line(r, "id", id, sizeof id) ? installed(id) : NULL;
+    const struct manifest *m = line(r, "id", id, sizeof id) ? manifest_find(id) : NULL;   /* a module's too (level 13) */
     if (!m) { redirect(r, "/apps"); return; }
     snprintf(file, sizeof file, "apps/%s", m->id);
     if (!strcmp(form(r, "defaults"), "yes")) {
@@ -2757,7 +2757,7 @@ static const char *const backup_files[] = {"sip", "sip2", "sip3", "sip4", "sip5"
 static int secret_key(const char *file, const char *key)
 {
     if (cfg_secret(key)) return 1;
-    const struct manifest *m = !strncmp(file, "apps/", 5) ? installed(file + 5) : NULL;
+    const struct manifest *m = !strncmp(file, "apps/", 5) ? manifest_find(file + 5) : NULL;   /* a module's passwords too */
     for (int k = 0; m && k < m->nsettings; k++)
         if (!strcmp(m->setting_type[k], "password") && !strncmp(m->settings[k], key, strlen(key)) && m->settings[k][strlen(key)] == '=') return 1;
     return 0;
@@ -2767,7 +2767,7 @@ static void backup_section(const char *file, int passwords)
 {
     /* an app that is not installed has no manifest to say which of its settings
      * are passwords: without passwords, none of them go in the file */
-    if (!passwords && !strncmp(file, "apps/", 5) && !installed(file + 5)) return;
+    if (!passwords && !strncmp(file, "apps/", 5) && !manifest_find(file + 5)) return;
     char *t = cfg_load_text(file);
     if (!t) return;
     H("[config %r]\n", file);
