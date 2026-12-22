@@ -99,6 +99,7 @@ An app that is in no feed can be installed from the web setup page, without SSH 
 | `apps[].name`, `version`, `description`, `permissions` | shown to the owner |
 | `apps[].category` | the group it is listed under; General when absent (issue [#30](https://github.com/yealink-t4x-linux/yealink-t4x-apps/issues/30)). Firmware before it ignores the field |
 | `apps[].module_of` | the app a module belongs to ([Modules](#modules)); absent for an app |
+| `apps[].website` | the app's own page on the internet, when its manifest has one; for the feed's page for people. The phone does not read it |
 
 ## On the command line
 
