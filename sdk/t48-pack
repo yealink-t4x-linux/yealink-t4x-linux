@@ -18,6 +18,8 @@ ID_RE = re.compile(r"^[a-z0-9._-]+$")
 CATEGORIES = ("General", "Games", "Radio", "Tools", "Media")
 # a module ("module_of": the app it extends, which runs it) needs firmware that knows modules
 API_MODULES = 9
+# an app's own page on the internet: http or https, no spaces, up to 255 characters
+WEBSITE_RE = re.compile(r"^https?://[^\s/?#]+[^\s]*$")
 WEB_DIR_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,62}(/[A-Za-z0-9_][A-Za-z0-9._-]{0,62})*$")
 
 
@@ -39,6 +41,10 @@ def check_manifest(m, files):
         die("category must be one of " + ", ".join(CATEGORIES))
     if m.get("icon") and m["icon"] not in files:
         die(f"the icon \"{m['icon']}\" is not in the folder")
+    if "website" in m:
+        u = m["website"]
+        if not isinstance(u, str) or len(u) > 255 or not WEBSITE_RE.match(u) or not u.isascii() or not u.isprintable():
+            die("website must be an http or https address, up to 255 characters")
     if "web" in m:
         w = m["web"]
         d = w.get("dir") if isinstance(w, dict) else None
@@ -122,6 +128,8 @@ def index(d, base):
         e["category"] = m["category"] if m.get("category") in CATEGORIES else "General"
         if isinstance(m.get("module_of"), str) and ID_RE.match(m["module_of"]):
             e["module_of"] = m["module_of"]
+        if isinstance(m.get("website"), str) and WEBSITE_RE.match(m["website"]):
+            e["website"] = m["website"]
         e["url"] = (base.rstrip("/") + "/" + name) if base else name
         e["size"] = len(data)
         e["sha256"] = hashlib.sha256(data).hexdigest()

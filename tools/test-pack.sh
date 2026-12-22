@@ -5,6 +5,7 @@
 # set, goes into index.json, and is General when the manifest has none. A module's
 # "module_of" (API level 9) must name another app, needs api 9, and goes into index.json.
 # "web" (level 14) names a folder in the package with an index.html, and a module has none.
+# "website" is optional, an http or https address, and goes into index.json when there is one.
 set -e
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 PACK="python3 $HERE/sdk/t48-pack"
@@ -92,4 +93,22 @@ mkdir -p "$T/src/page.mod/web" && echo x > "$T/src/page.mod/web/index.html"
 if $PACK "$T/src/page.mod" "$T/feed" >/dev/null 2>"$T/err"; then fail "a module with a page is packed"; fi
 grep -q "a module has no web page" "$T/err" || fail "the refusal says why: $(cat "$T/err")"
 pass "a page is a folder in the package with an index.html, and an app's alone"
+
+# the app's website: optional, http or https, up to 255 characters
+site_of() { python3 -c 'import json, sys; print({a["id"]: a.get("website", "-") for a in json.load(open(sys.argv[1]))["apps"]}[sys.argv[2]])' "$T/feed/index.json" "$1"; }
+app site ' "website": "https://example.org/site",'
+$PACK "$T/src/site" "$T/feed" >/dev/null 2>&1 || fail "an app with a website is packed"
+app plainsite ' "website": "http://example.org",'
+$PACK "$T/src/plainsite" "$T/out" >/dev/null 2>&1 || fail "an http website is packed"
+long=$(python3 -c 'print("https://example.org/" + "a" * 236)')
+for u in '"ftp://example.org"' '"javascript:alert(1)"' '"https://"' '"https://example.org/a b"' '"example.org"' '""' '42' "\"$long\""; do
+    app badsite " \"website\": $u,"
+    if $PACK "$T/src/badsite" "$T/feed" >/dev/null 2>"$T/err"; then fail "website $u is packed"; fi
+    grep -q "website must be an http or https address, up to 255 characters" "$T/err" || fail "the refusal says why: $(cat "$T/err")"
+done
+pass "a website is an http or https address, up to 255 characters"
+$PACK --index "$T/feed" >/dev/null
+[ "$(site_of site)" = https://example.org/site ] || fail "the index carries the website: $(site_of site)"
+[ "$(site_of plain)" = - ] || fail "an app without one has none in the index: $(site_of plain)"
+pass "index.json carries the website, and nothing for an app without one"
 echo "all t48-pack tests passed"
